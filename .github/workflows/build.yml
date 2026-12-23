@@ -1,0 +1,65 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "21" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.14.3" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22" }
+
+      - name: Firestore rules tests
+        run: cd tools/rules-test && npm ci --no-audit --no-fund && npm test
+
+      - name: App tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
+      - name: Signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          test -n "$KEYSTORE_BASE64" && test -n "$KEYSTORE_PASSWORD" || { echo "::error::أسرار التوقيع ناقصة"; exit 1; }
+          printf '%s' "$KEYSTORE_BASE64" | tr -d ' \r\n' | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Release APK
+        run: gradle :app:assembleRelease --no-daemon && cp app/build/outputs/apk/release/app-release.apk mashhood.apk
+
+      - name: Check signature
+        # نفس البصمة المسجلة في Firebase؛ لو اختلفت الدخول بجوجل والتحديث هيقفوا
+        run: |
+          "$ANDROID_HOME"/build-tools/36.0.0/apksigner verify --print-certs mashhood.apk | tee /tmp/cert.txt
+          grep -qi "SHA-1 digest: cb02564525891cdffeb110cbfe5273fce81da8f1" /tmp/cert.txt
+
+      - uses: actions/upload-artifact@v4
+        with: { name: mashhood-apk, path: mashhood.apk }
+
+      - name: Publish
+        # ينزل للناس بس لما رسالة الـ commit تبدأ بـ release:
+        if: startsWith(github.event.head_commit.message, 'release:')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-$GITHUB_RUN_NUMBER"
+          VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
+          jq -n --argjson build "$GITHUB_RUN_NUMBER" --arg name "$VER" --rawfile notes release-notes.txt \
+            --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/mashhood.apk" \
+            --arg sha "$(sha256sum mashhood.apk | cut -d' ' -f1)" --argjson size "$(stat -c %s mashhood.apk)" \
+            '{build:$build,name:$name,notes:($notes|rtrimstr("\n")),url:$url,sha256:$sha,size:$size}' > version.json
+          gh release create "$TAG" mashhood.apk version.json --target "$GITHUB_SHA" --latest --title "مشهود $VER" --notes-file release-notes.txt

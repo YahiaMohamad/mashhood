@@ -1,0 +1,36 @@
+rules_version = '2';
+// قواعد حماية «مشهود»: كل إمام يقرأ ويكتب بياناته هو بس، وأي مكان تاني مقفول.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function own(uid) { return request.auth != null && request.auth.uid == uid; }
+
+    function num(v, lo, hi) { return v is int && v >= lo && v <= hi; }
+
+    function validEntry(d) {
+      return d.keys().hasOnly(['prayer', 'status', 'date', 'surah', 'from', 'to', 'stop', 'r2From', 'short', 'note', 'review', 'createdAt', 'updatedAt'])
+        && d.keys().hasAll(['prayer', 'status', 'date', 'surah', 'from', 'to'])
+        && d.prayer in ['fajr', 'maghrib', 'isha', 'any']
+        && d.status in ['backlog', 'planned', 'done', 'saved']
+        && d.date is string && (d.date == '' || d.date.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'))
+        && num(d.surah, 1, 114)
+        && num(d.from, 0, 286) && num(d.to, 0, 286)
+        && num(d.get('stop', 0), 0, 286) && num(d.get('r2From', 0), 0, 286) && num(d.get('short', 0), 0, 114)
+        && d.get('note', '') is string && d.get('note', '').size() <= 500
+        && d.get('review', false) is bool
+        && d.get('createdAt', 0) is int && d.get('updatedAt', 0) is int;
+    }
+
+    match /users/{uid} {
+      allow read, delete: if own(uid);
+      allow create, update: if own(uid)
+        && request.resource.data.keys().hasOnly(['hijriShift'])
+        && num(request.resource.data.get('hijriShift', 0), -2, 2);
+
+      match /entries/{id} {
+        allow read, delete: if own(uid);
+        allow create, update: if own(uid) && id.size() <= 40 && validEntry(request.resource.data);
+      }
+    }
+  }
+}

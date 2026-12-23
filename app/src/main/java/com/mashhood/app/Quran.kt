@@ -1,0 +1,80 @@
+package com.mashhood.app
+
+/** بيانات السور: الأسماء، وعدد الآيات، وطول كل آية بالصفحات، وحدود الأرباع والركوعات. لا نص قرآني هنا. */
+class Surah(val number: Int, val name: String, val lengths: FloatArray, val pages: IntArray) {
+    val count: Int get() = lengths.size
+}
+
+class Quran(text: String) {
+    val surahs: List<Surah>
+    private val rukuStarts: Map<Int, List<Int>>
+    private val rubStarts: Map<Int, List<Int>>
+
+    init {
+        val list = ArrayList<Surah>(114)
+        var rub = emptyMap<Int, List<Int>>()
+        var ruku = emptyMap<Int, List<Int>>()
+        fun starts(s: String) = s.split(',').map { it.split(':') }.groupBy({ it[0].toInt() }, { it[1].toInt() })
+        for (line in text.lineSequence()) {
+            val p = line.split(';')
+            when (p[0]) {
+                "S" -> list += Surah(
+                    p[1].toInt(), p[2],
+                    p[4].split(',').map { it.toInt() / 1000f }.toFloatArray(),
+                    p[5].split(',').map { it.toInt() }.toIntArray(),
+                )
+                "RUB" -> rub = starts(p[1])
+                "RUKU" -> ruku = starts(p[1])
+            }
+        }
+        require(list.size == 114) { "quran_meta" }
+        surahs = list; rubStarts = rub; rukuStarts = ruku
+    }
+
+    fun surah(n: Int): Surah = surahs[n.coerceIn(1, 114) - 1]
+
+    /** الطول بالصفحات من آية إلى آية، شاملًا الطرفين */
+    fun length(surah: Int, from: Int, to: Int): Float {
+        val s = surah(surah)
+        if (from < 1 || to < from) return 0f
+        var t = 0f
+        for (a in from..minOf(to, s.count)) t += s.lengths[a - 1]
+        return t
+    }
+
+    fun lastRukuStart(surah: Int): Int = rukuStarts[surah]?.lastOrNull { it > 1 } ?: 1
+    fun firstRukuEnd(surah: Int): Int = rukuStarts[surah]?.firstOrNull { it > 1 }?.minus(1) ?: surah(surah).count
+
+    data class StopHint(val ayah: Int, val share: Float, val why: String)
+
+    /**
+     * اقتراح مكان الركوع: وقفة تجعل نصيب الركعة الأولى بين نصف المقطع وثلاثة أرباعه.
+     * نفضّل آخر ربع أو ركوع، ثم آخر صفحة، وإلا فأقرب آية إلى 60%.
+     */
+    fun stopHints(surah: Int, from: Int, to: Int): List<StopHint> {
+        val s = surah(surah)
+        if (from < 1 || to > s.count || to - from < 1) return emptyList()
+        val total = length(surah, from, to)
+        if (total <= 0f) return emptyList()
+        val all = (from until to).map { a -> a to length(surah, from, a) / total }
+        val fit = all.filter { it.second in 0.5f..0.755f }
+        fun near(l: List<Pair<Int, Float>>) = l.sortedBy { kotlin.math.abs(it.second - 0.6f) }
+        val rub = rubStarts[surah].orEmpty(); val ruku = rukuStarts[surah].orEmpty()
+        val out = LinkedHashMap<Int, StopHint>()
+        for ((a, sh) in near(fit)) {
+            val why = when { a + 1 in rub -> "آخر ربع"; a + 1 in ruku -> "آخر ركوع"; else -> null } ?: continue
+            out[a] = StopHint(a, sh, why)
+        }
+        for ((a, sh) in near(fit)) if (a !in out && s.pages[a] != s.pages[a - 1]) out[a] = StopHint(a, sh, "آخر الصفحة")
+        if (out.isEmpty()) near(all).firstOrNull()?.let { (a, sh) -> out[a] = StopHint(a, sh, "بالطول") }
+        return out.values.take(2)
+    }
+
+    companion object {
+        private val marks = Regex("[\\u064B-\\u065F\\u0670]")
+        /** للبحث: توحيد الهمزات والتاء المربوطة والألف المقصورة، وتجاهل «ال» و«سورة» */
+        fun fold(s: String): String = s.trim().replace(marks, "")
+            .replace(Regex("[أإآٱ]"), "ا").replace('ة', 'ه').replace('ى', 'ي').replace('ؤ', 'و').replace('ئ', 'ي')
+            .removePrefix("سوره ").removePrefix("ال")
+    }
+}

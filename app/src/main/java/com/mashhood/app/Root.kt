@@ -1,0 +1,165 @@
+package com.mashhood.app
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+
+enum class Tab(val label: String, val icon: ImageVector) {
+    HOME("الرئيسية", Icons.Default.Home), LOG("السجل", Icons.Default.DateRange),
+    BACKLOG("الباكلوج", Icons.AutoMirrored.Filled.List), SETTINGS("الإعدادات", Icons.Default.Settings),
+}
+
+@Composable
+fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HOME, startEdit: Entry? = null) {
+    MashhoodTheme(ui.theme) {
+        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            when {
+                ui.account == null -> SignInScreen(ui, actions)
+                ui.cloud.error != null -> ErrorScreen(ui, actions)
+                ui.cloud.entries == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
+                else -> MainScreen(ui, q, actions, startTab, startEdit)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SignInScreen(ui: UiState, actions: Actions) {
+    val ctx = LocalContext.current
+    Column(
+        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
+    ) {
+        Image(painterResource(R.drawable.ic_logo), null, Modifier.size(104.dp, 119.dp))
+        Spacer(Modifier.height(20.dp))
+        Text("مشهود", style = MaterialTheme.typography.displaySmall)
+        Text("رفيق الإمام في اختيار الآيات", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
+        Spacer(Modifier.height(44.dp))
+        Button({ actions.signIn(ctx) }, Modifier.fillMaxWidth().widthIn(max = 420.dp).height(54.dp), enabled = !ui.signingIn) {
+            if (ui.signingIn) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+            else Text("ادخل بحساب جوجل", style = MaterialTheme.typography.titleMedium)
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "سجلك بيتحفظ على حسابك ومحدش غيرك يشوفه. النت مطلوب أول مرة بس.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
+        )
+        ui.signInError?.let {
+            Spacer(Modifier.height(16.dp))
+            Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun ErrorScreen(ui: UiState, actions: Actions) {
+    val ctx = LocalContext.current
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        val denied = ui.cloud.error == CloudError.DENIED
+        Text(if (denied) "السيرفر مقفول" else "ما قدرناش نفتح بياناتك", style = MaterialTheme.typography.headlineSmall)
+        Spacer(Modifier.height(8.dp))
+        Text(
+            if (denied) "قواعد الحماية لسه ما اتنشرتش على Firestore. انشرها وجرّب تاني." else "جرّب تاني بعد شوية.",
+            textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(20.dp))
+        Button({ actions.retry() }) { Text("جرّب تاني") }
+        TextButton({ actions.signOut(ctx) }) { Text("اخرج من الحساب") }
+    }
+}
+
+@Composable
+private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, startEdit: Entry?) {
+    var tab by rememberSaveable { mutableStateOf(startTab) }
+    // المقطع المفتوح للتعديل، مع هل هو جديد
+    var editing by remember { mutableStateOf(startEdit?.let { it to true }) }
+    val snack = remember { SnackbarHostState() }
+    LaunchedEffect(ui.notice?.id) {
+        ui.notice?.let { n ->
+            val r = snack.showSnackbar(n.text, if (n.undo != null) "رجّعه" else null, duration = if (n.undo != null) SnackbarDuration.Long else SnackbarDuration.Short)
+            if (r == SnackbarResult.ActionPerformed && n.undo != null) actions.undo(n.undo) else actions.clearNotice()
+        }
+    }
+    editing?.let { (e, isNew) ->
+        EditorScreen(e, isNew, ui, q, onClose = { editing = null }, onSave = { actions.save(it, savedText(it, ui)); editing = null })
+        return
+    }
+    BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
+    val add: (Entry) -> Unit = { editing = it to true }
+    val edit: (Entry) -> Unit = { editing = it to false }
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = { SnackbarHost(snack) },
+        floatingActionButton = {
+            val label = if (tab == Tab.BACKLOG) "ضيف للباكلوج" else "سجّل قراءة"
+            // في الرئيسية كل صلاة ليها زرارها
+            if (tab == Tab.LOG || tab == Tab.BACKLOG) ExtendedFloatingActionButton(
+                text = { Text(label) },
+                icon = { Icon(Icons.Default.Add, label) },
+                onClick = {
+                    add(if (tab == Tab.BACKLOG) Entry(prayer = Prayer.MAGHRIB, surah = 0)
+                    else Entry(prayer = prayerNow(), surah = 0, date = ui.today.toString(), status = Status.DONE))
+                },
+                containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
+            )
+        },
+        bottomBar = {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                for (t in Tab.entries) NavigationBarItem(tab == t, { tab = t }, { Icon(t.icon, null) }, label = { Text(t.label) })
+            }
+        },
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), Alignment.TopCenter) {
+            val w = Modifier.widthIn(max = 640.dp).fillMaxSize()
+            when (tab) {
+                Tab.HOME -> HomeScreen(ui, q, actions, add, edit, { tab = Tab.BACKLOG }, w)
+                Tab.LOG -> LogScreen(ui, q, actions, edit, w)
+                Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, w)
+                Tab.SETTINGS -> SettingsScreen(ui, actions, w)
+            }
+        }
+    }
+    ui.importing?.let { list ->
+        val old = ui.entries.map { it.id }.toSet(); val again = list.count { it.id in old }
+        AlertDialog(
+            onDismissRequest = { actions.cancelImport() },
+            title = { Text("تستورد ${counted(list.size, "مقطع واحد", "مقطعين", "مقاطع", "مقطع")}؟") },
+            text = {
+                Text(buildString {
+                    append("السجل ${ar(list.count { it.status == Status.DONE })}، والباكلوج ${ar(list.count { it.status == Status.BACKLOG })}، والمفضلة ${ar(list.count { it.status == Status.SAVED })}.")
+                    if (again > 0) append("\nمنهم ${ar(again)} موجودين عندك، وهيرجعوا زي ما هم في الملف.")
+                })
+            },
+            confirmButton = { TextButton({ actions.confirmImport() }) { Text("استورد") } },
+            dismissButton = { TextButton({ actions.cancelImport() }) { Text("إلغاء") } },
+        )
+    }
+}
+
+private fun savedText(e: Entry, ui: UiState): String = when (e.status) {
+    Status.BACKLOG -> "اتحفظ في الباكلوج"
+    Status.SAVED -> "اتحفظ في المفضلة"
+    Status.PLANNED -> "اتسكّن ${e.day?.let { Dates.relative(it, ui.today) }.orEmpty()}"
+    Status.DONE -> "اتسجّل"
+}
+
+/** تخمين الصلاة من الساعة، والمستخدم يغيّرها بدوسة */
+fun prayerNow(hour: Int = java.time.LocalTime.now().hour): Prayer = when (hour) {
+    in 2..14 -> Prayer.FAJR; in 15..18 -> Prayer.MAGHRIB; else -> Prayer.ISHA
+}
