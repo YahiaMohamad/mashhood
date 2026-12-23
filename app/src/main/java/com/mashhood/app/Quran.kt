@@ -45,20 +45,25 @@ class Quran(text: String) {
     fun lastRukuStart(surah: Int): Int = rukuStarts[surah]?.lastOrNull { it > 1 } ?: 1
     fun firstRukuEnd(surah: Int): Int = rukuStarts[surah]?.firstOrNull { it > 1 }?.minus(1) ?: surah(surah).count
 
+    fun rukus(surah: Int): List<Int> = rukuStarts[surah].orEmpty().let { if (it.firstOrNull() == 1) it else listOf(1) + it }
+    /** آخر آية في الركوع اللي فيه الآية دي */
+    fun rukuEnd(surah: Int, ayah: Int): Int = rukuStarts[surah]?.firstOrNull { it > ayah }?.minus(1) ?: surah(surah).count
+    fun isRubStart(surah: Int, ayah: Int): Boolean = ayah > 0 && ayah in rubStarts[surah].orEmpty()
+
     data class StopHint(val ayah: Int, val share: Float, val why: String)
 
     /**
      * اقتراح مكان الركوع: وقفة تجعل نصيب الركعة الأولى بين نصف المقطع وثلاثة أرباعه.
      * نفضّل آخر ربع أو ركوع، ثم آخر صفحة، وإلا فأقرب آية إلى 60%.
      */
-    fun stopHints(surah: Int, from: Int, to: Int): List<StopHint> {
+    fun stopHints(surah: Int, from: Int, to: Int, longFirst: Boolean = false): List<StopHint> {
         val s = surah(surah)
         if (from < 1 || to > s.count || to - from < 1) return emptyList()
         val total = length(surah, from, to)
         if (total <= 0f) return emptyList()
         val all = (from until to).map { a -> a to length(surah, from, a) / total }
         val fit = all.filter { it.second in 0.5f..0.755f }
-        fun near(l: List<Pair<Int, Float>>) = l.sortedBy { kotlin.math.abs(it.second - 0.6f) }
+        fun near(l: List<Pair<Int, Float>>) = l.sortedBy { kotlin.math.abs(it.second - if (longFirst) 0.68f else 0.6f) }
         val rub = rubStarts[surah].orEmpty(); val ruku = rukuStarts[surah].orEmpty()
         val out = LinkedHashMap<Int, StopHint>()
         for ((a, sh) in near(fit)) {

@@ -58,21 +58,22 @@ private fun SyncBadge(c: CloudState) {
 
 /** جسم المقطع: العنوان والتفصيل والخطين */
 @Composable
-fun EntryBody(e: Entry, q: Quran, modifier: Modifier = Modifier, showPrayer: Boolean = false) {
+fun EntryBody(e: Entry, q: Quran, modifier: Modifier = Modifier, showPrayer: Boolean = false, tags: Boolean = true) {
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text(e.title(q), style = MaterialTheme.typography.titleMedium)
             e.rakahLine(q)?.let { Text(it, color = dim, style = MaterialTheme.typography.bodyMedium) }
             if (e.note.isNotBlank()) Text(e.note, color = dim, style = MaterialTheme.typography.bodySmall)
-            val tags = buildList {
+            val marks = buildList {
                 if (showPrayer) add(e.prayer.label to e.prayer.color())
+                if (!tags) return@buildList
                 if (e.complete) add(pagesText(e.totalLength(q)) to dim)
                 if (e.from == 0) add("حدد البداية" to MaterialTheme.colorScheme.primary) else if (e.to == 0) add("حدد النهاية" to MaterialTheme.colorScheme.primary)
                 if (e.review) add("محتاج مراجعة حفظ" to MaterialTheme.colorScheme.error)
             }
-            if (tags.isNotEmpty()) FlowRow(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
-                for ((t, c) in tags) Tag(t, c)
+            if (marks.isNotEmpty()) FlowRow(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
+                for ((t, c) in marks) Tag(t, c)
             }
         }
         e.firstShare(q)?.let { Spacer(Modifier.width(10.dp)); RakahBars(it, e.prayer.color()) }
@@ -109,14 +110,14 @@ fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> 
 
 // ---------- الرئيسية ----------
 @Composable
-fun HomeScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, modifier: Modifier) {
+fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, modifier: Modifier) {
     val t = ui.today
     val planned = ui.entries.filter { it.status == Status.PLANNED && it.day != null }.sortedWith(compareBy({ it.date }, { it.prayer.ordinal }))
     val late = planned.filter { it.day!! < t }
     val next = planned.filter { it.day!! > t }
     val backlog = ui.entries.filter { it.status == Status.BACKLOG }
     LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header(Dates.full(t), Dates.hijri(t, ui.cloud.hijriShift, true)) { SyncBadge(ui.cloud) } }
+        item { Header(Dates.full(t), Dates.hijriNow(ui.now, ui.settings.hijriShift)) { SyncBadge(ui.cloud) } }
         ui.update?.let { r -> item { UpdateCard(r, ui.updateProgress, actions) } }
         if (late.isNotEmpty()) {
             item { Section("اتصلت ولا لأ؟") }
@@ -133,10 +134,16 @@ fun HomeScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, ed
         }
         for (p in Prayer.daily) {
             val list = ui.entries.filter { it.prayer == p && it.day == t && (it.status == Status.DONE || it.status == Status.PLANNED) }
+            if (list.isEmpty() && planner.slots(t, p).isEmpty()) continue
             item(p.id) { PrayerPanel(p, list, ui, q, actions, add, edit) }
         }
-        if (next.isNotEmpty()) {
-            item { Section("الجاي") }
+        if (next.isEmpty()) item {
+            Panel(onClick = openCalendar) {
+                Text("خطط للأيام الجاية", style = MaterialTheme.typography.titleMedium)
+                Text("سكّن اللي في الباكلوج في الكالندر.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        } else {
+            item { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Section("الجاي") }; TextButton(openCalendar) { Text("افتح الكالندر") } } }
             items(next.take(9), { it.id }) { e ->
                 Panel(onClick = { edit(e) }) {
                     Text("${Dates.relative(e.day!!, t)}، ${e.prayer.label}", color = e.prayer.color(), style = MaterialTheme.typography.labelLarge)
@@ -204,7 +211,7 @@ private fun <T> Chips(options: List<Pair<T, String>>, selected: T, onSelect: (T)
 }
 
 @Composable
-fun LogScreen(ui: UiState, q: Quran, actions: Actions, edit: (Entry) -> Unit, modifier: Modifier) {
+fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (Entry) -> Unit, modifier: Modifier) {
     var filter by rememberSaveable { mutableStateOf<Prayer?>(null) }
     val done = ui.entries.filter { it.status == Status.DONE && it.day != null }
     val list = done.filter { filter == null || it.prayer == filter }.sortedWith(compareByDescending<Entry> { it.date }.thenByDescending { it.prayer.ordinal }.thenByDescending { it.createdAt })
@@ -220,10 +227,13 @@ fun LogScreen(ui: UiState, q: Quran, actions: Actions, edit: (Entry) -> Unit, mo
                         Text(Dates.weekday(d), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(ar(d.dayOfMonth), style = MaterialTheme.typography.headlineSmall, color = e.prayer.color())
                         Text(Dates.month(d), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(Dates.hijri(d, ui.cloud.hijriShift), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+                        Text(e.hijri(ui.settings.hijriShift), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
                     Spacer(Modifier.width(12.dp))
-                    EntryBody(e, q, Modifier.weight(1f), showPrayer = filter == null)
+                    Column(Modifier.weight(1f)) {
+                        if (planner.mosques.size > 1) Text(planner.mosqueOf(e).name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                        EntryBody(e, q, showPrayer = filter == null)
+                    }
                     EntryMenu(e, actions, { edit(e) }, copy = { toBacklog(it, actions) })
                 }
             }
@@ -281,13 +291,15 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
 
 // ---------- الإعدادات ----------
 @Composable
-fun SettingsScreen(ui: UiState, actions: Actions, modifier: Modifier) {
+fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, modifier: Modifier) {
+    val st = ui.settings
     val ctx = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { it?.let(actions::readImport) }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Header("الإعدادات") }
+        if (ui.cloud.oldRules) item { RulesCard(actions) }
         item {
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -308,9 +320,35 @@ fun SettingsScreen(ui: UiState, actions: Actions, modifier: Modifier) {
         }
         item {
             Panel {
+                Text("المساجد", style = MaterialTheme.typography.titleMedium)
+                Text("أطوال كل صلاة وأيامها وتفضيلاتك فيها.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                for (x in planner.mosques) Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).clickable { openMosque(x, false) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(x.name, style = MaterialTheme.typography.titleSmall)
+                        Text(Prayer.daily.filter { x.of(it).days.isNotEmpty() }.joinToString("، ") { it.label }.ifEmpty { "من غير صلوات" }, color = dim, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.Default.Edit, "عدّل ${x.name}", tint = MaterialTheme.colorScheme.primary)
+                }
+                // المسجد الجديد يبدأ من غير أيام، عشان ما يزاحمش الأساسي في الكالندر
+                OutlinedButton({
+                    val now = System.currentTimeMillis()
+                    openMosque(Mosque(id = Entry.newId(), name = "", prefs = planner.main.prefs.mapValues { it.value.copy(days = emptySet()) }, order = now), true)
+                }) { Text("ضيف مسجد") }
+            }
+        }
+        item {
+            Panel {
+                Text("طول الصلاة في الموسم", style = MaterialTheme.typography.titleMedium)
+                Text("دلوقتي ${if (st.winter(ui.today)) "شتوي" else "صيفي"}. التلقائي بيمشي مع التوقيت الصيفي.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                Chips(SeasonMode.entries.map { it to it.label }, st.season) { actions.saveSettings(st.copy(season = it)) }
+            }
+        }
+        item { OccasionsPanel(st, q, actions) }
+        item {
+            Panel {
                 Text("التاريخ الهجري", style = MaterialTheme.typography.titleMedium)
-                Text("النهارده ${Dates.hijri(ui.today, ui.cloud.hijriShift, true)}. لو الرؤية عندكم فرقت، عدّله.", color = dim, style = MaterialTheme.typography.bodyMedium)
-                Chips(listOf(-1 to "ناقص يوم", 0 to "أم القرى", 1 to "زايد يوم"), ui.cloud.hijriShift) { actions.setHijriShift(it) }
+                Text("النهارده ${Dates.hijri(ui.today, ui.settings.hijriShift, true)}. لو الرؤية عندكم فرقت، عدّله.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                Chips(listOf(-1 to "ناقص يوم", 0 to "أم القرى", 1 to "زايد يوم"), ui.settings.hijriShift) { actions.saveSettings(st.copy(hijriShift = it)) }
             }
         }
         item {
@@ -335,6 +373,7 @@ fun SettingsScreen(ui: UiState, actions: Actions, modifier: Modifier) {
                         ctx.startActivity(android.content.Intent.createChooser(i, null))
                     }) { Text("ابعت التطبيق لحد") }
                 }
+                TextButton({ actions.showIntro() }) { Text("شوف شاشات التعريف") }
             }
         }
         if (ui.update != null) item { UpdateCard(ui.update, ui.updateProgress, actions) }
@@ -359,5 +398,38 @@ fun SettingsScreen(ui: UiState, actions: Actions, modifier: Modifier) {
             confirmButton = { TextButton({ confirm = null; if (out) actions.signOut(ctx) else actions.deleteAccount(ctx) }) { Text(if (out) "اخرج" else "امسح نهائي") } },
             dismissButton = { TextButton({ confirm = null }) { Text("إلغاء") } },
         )
+    }
+}
+
+@Composable
+private fun OccasionsPanel(st: Settings, q: Quran, actions: Actions) {
+    var picking by remember { mutableStateOf(false) }
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("الجمعة والمناسبات", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            Switch(st.occasions, { actions.saveSettings(st.copy(occasions = it)) })
+        }
+        Text("اقتراحات تظهر في الكالندر في الخانة الفاضية، والاختيار ليك.", color = dim, style = MaterialTheme.typography.bodyMedium)
+        if (st.occasions) {
+            Text("فجر الجمعة", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleSmall)
+            val other = st.friday !in listOf(0, Settings.SAJDAH, Settings.KAHF)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(st.friday == Settings.SAJDAH, { actions.saveSettings(st.copy(friday = Settings.SAJDAH)) }, { Text("السجدة والإنسان") })
+                FilterChip(st.friday == Settings.KAHF, { actions.saveSettings(st.copy(friday = Settings.KAHF)) }, { Text("مقطع من الكهف") })
+                FilterChip(other, { picking = true }, { Text(if (other) "مقطع من ${q.surah(st.friday).name}" else "سورة تانية") })
+                FilterChip(st.friday == 0, { actions.saveSettings(st.copy(friday = 0)) }, { Text("من غير اقتراح") })
+            }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("ليلة الإسراء والمعراج", style = MaterialTheme.typography.titleSmall)
+                    Text("مقطع من سورة الإسراء ليلة ٢٧ رجب. تحديد الليلة وتخصيصها عليهم خلاف، فمقفولة لحد ما تفتحها.", color = dim, style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(st.isra, { actions.saveSettings(st.copy(isra = it)) })
+            }
+        }
+    }
+    if (picking) androidx.compose.ui.window.Dialog({ picking = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        SurahPicker(q, "سورة فجر الجمعة", emptyList(), short = false, onClose = { picking = false }) { actions.saveSettings(st.copy(friday = it)); picking = false }
     }
 }

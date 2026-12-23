@@ -27,12 +27,18 @@ class UiTest {
         override fun save(e: Entry, message: String?) { saved += e }
         override fun delete(e: Entry) { deleted += e }
         override fun confirmImport() { imported++ }
+        val mosques = ArrayList<Mosque>(); val settings = ArrayList<Settings>(); var introClosed = 0; var updates = 0; var laters = 0
+        override fun startUpdate() { updates++ }
+        override fun laterUpdate() { laters++ }
+        override fun saveMosque(m: Mosque) { mosques += m }
+        override fun saveSettings(s: Settings) { settings += s }
+        override fun closeIntro() { introClosed++ }
         override fun signIn(activity: Context) { signIns++ }
     }
     private val fake = Fake()
 
     private fun x(id: String, p: Prayer, st: Status, d: String, s: Int, a: Int, b: Int, stop: Int = 0, r2: Int = 0, short: Int = 0, note: String = "", review: Boolean = false) =
-        Entry(id, p, st, d, s, a, b, stop, r2, short, note, review, id.hashCode().toLong(), 0)
+        Entry(id, p, st, d, s, a, b, stop, r2, short, note = note, review = review, createdAt = id.hashCode().toLong(), updatedAt = 0)
 
     private val demo = listOf(
         x("a", Prayer.FAJR, Status.DONE, "2026-12-22", 71, 1, 28, 20), x("b", Prayer.FAJR, Status.DONE, "2026-12-20", 67, 1, 30, note = "كانت طويلة شوية"),
@@ -43,7 +49,7 @@ class UiTest {
         x("j", Prayer.MAGHRIB, Status.BACKLOG, "", 6, 59, 65, 62), x("k", Prayer.FAJR, Status.BACKLOG, "", 42, 20, 0), x("l", Prayer.ANY, Status.SAVED, "", 9, 107, 112, 110),
     )
     private fun ui(list: List<Entry>? = demo, theme: ThemeMode = ThemeMode.LIGHT, more: UiState.() -> UiState = { this }) = UiState(
-        account = Account("u", "إمام المسجد", "imam@example.com"), cloud = CloudState(list, fromCache = false), today = today, theme = theme, version = "0.1 (1)",
+        account = Account("u", "إمام المسجد", "imam@example.com"), cloud = CloudState(list, fromCache = false), now = today.atTime(10, 0), theme = theme, version = "0.1 (1)",
     ).more()
 
     private fun show(s: UiState, tab: Tab = Tab.HOME, edit: Entry? = null) = rule.setContent { MashhoodRoot(s, q, fake, tab, edit) }
@@ -108,4 +114,78 @@ class UiTest {
     @Test fun importDialog() {
         show(ui { copy(importing = demo) }); rule.onNodeWithText("استورد").performClick(); assertEquals(1, fake.imported)
     }
+
+    // ---------- المرحلة التانية ----------
+    private fun slot(d: String, p: Prayer, m: String = Mosque.MAIN) = rule.onNodeWithTag("slot/$d/${p.id}/$m")
+
+    @Test fun calendar() {
+        show(ui(), Tab.CALENDAR); shot("20-calendar")
+        rule.onNodeWithText("شهر").performClick(); shot("21-month")
+    }
+    @Test fun calendarDark() { show(ui(theme = ThemeMode.DARK), Tab.CALENDAR); shot("22-calendar-dark") }
+
+    /** معيار النجاح: 3 أيام في كام دوسة. كل خانة: دوسة تفتح القايمة ودوسة تختار. */
+    @Test fun tapToPlace() {
+        show(ui(), Tab.CALENDAR)
+        rule.onNodeWithTag("week").performScrollToKey("2026-12-24")
+        slot("2026-12-24", Prayer.MAGHRIB).performClick(); rule.waitForIdle()
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/23-slot-sheet.png")
+        // المناسب للمغرب يطلع الأول: الأنعام 59-65
+        rule.onNode(hasText("الأنعام من ٥٩ لـ ٦٥") and hasAnyAncestor(hasTestTag("slotSheet")), true).performClick()
+        fake.saved.single().run { assertEquals("j", id); assertEquals("2026-12-24", date); assertEquals(Prayer.MAGHRIB, prayer); assertEquals(Status.PLANNED, status) }
+    }
+
+    @Test fun dragFromTray() {
+        show(ui(), Tab.CALENDAR); rule.onNodeWithTag("week").performScrollToKey("2026-12-24"); rule.waitForIdle()
+        val to = slot("2026-12-24", Prayer.ISHA).fetchSemanticsNode().boundsInRoot.center
+        val tray = rule.onNodeWithTag("tray/j").performScrollTo(); rule.waitForIdle(); val from = tray.fetchSemanticsNode().boundsInRoot
+        tray.performTouchInput { down(center); advanceEventTime(900); moveBy(androidx.compose.ui.geometry.Offset(0f, -20f)) }
+        tray.performTouchInput { moveTo(androidx.compose.ui.geometry.Offset(to.x - from.left, to.y - from.top)) }
+        shot("24-dragging"); tray.performTouchInput { up() }; rule.waitForIdle()
+        fake.saved.single().run { assertEquals("j", id); assertEquals(Prayer.ISHA, prayer); assertEquals("2026-12-24", date) }
+    }
+
+    @Test fun dropOnBusySlotSwaps() {
+        show(ui(), Tab.CALENDAR); rule.waitForIdle(); rule.onNodeWithTag("week").performScrollToKey("2026-12-23"); rule.waitForIdle()
+        val to = slot("2026-12-23", Prayer.MAGHRIB).fetchSemanticsNode().boundsInRoot.center
+        val tray = rule.onNodeWithTag("tray/j").performScrollTo(); rule.waitForIdle(); val from = tray.fetchSemanticsNode().boundsInRoot
+        tray.performTouchInput { down(center); advanceEventTime(900); moveBy(androidx.compose.ui.geometry.Offset(0f, -20f)); moveTo(androidx.compose.ui.geometry.Offset(to.x - from.left, to.y - from.top)); up() }
+        rule.waitForIdle(); assertTrue(fake.saved.isEmpty()); rule.onNodeWithText("حطه مكانه").performClick()
+        assertEquals(listOf("e" to Status.BACKLOG, "j" to Status.PLANNED), fake.saved.map { it.id to it.status })
+    }
+
+    @Test fun mosqueEditor() {
+        show(ui(), Tab.SETTINGS); rule.onNodeWithText("ضيف مسجد").performScrollTo().performClick()
+        rule.onNodeWithText("احفظ").assertIsNotEnabled(); rule.onNodeWithText("اسم المسجد").performTextInput("مسجد النور")
+        rule.onNodeWithText("الجمعة").performScrollTo().performClick(); shot("25-mosque"); rule.onNodeWithText("احفظ").performClick()
+        fake.mosques.single().run { assertEquals("مسجد النور", name); assertEquals(setOf(java.time.DayOfWeek.FRIDAY), of(Prayer.FAJR).days); assertTrue(of(Prayer.ISHA).days.isEmpty()) }
+    }
+
+    @Test fun settingsOccasions() {
+        show(ui(), Tab.SETTINGS); rule.onNodeWithText("مقطع من الكهف").performScrollTo().performClick(); shot("26-occasions")
+        assertEquals(18, fake.settings.single().friday)
+    }
+
+    @Test fun twoMosquesAndOldRules() {
+        val two = listOf(Mosque(name = "مسجد الرحمة", prefs = Mosque.defaults + (Prayer.ISHA to Mosque.defaults.getValue(Prayer.ISHA).copy(days = emptySet()))),
+            Mosque("n", "مسجد النور", Mosque.defaults.mapValues { (p, x) -> x.copy(days = if (p == Prayer.ISHA) WEEK.toSet() else emptySet()) }))
+        show(ui { copy(cloud = cloud.copy(mosques = two, oldRules = true)) }, Tab.CALENDAR); shot("27-two-mosques")
+        slot("2026-12-23", Prayer.ISHA, "n").assertExists(); slot("2026-12-23", Prayer.ISHA).assertDoesNotExist()
+    }
+
+    @Test fun intro() {
+        show(UiState(theme = ThemeMode.LIGHT, intro = true)); shot("30-intro1")
+        for (i in 2..5) { rule.onNodeWithText("التالي").performClick(); shot("30-intro$i") }
+        rule.onNodeWithText("السابق").performClick(); rule.onNodeWithText("التالي").performClick()
+        rule.onNodeWithText("ابدأ").performClick(); assertEquals(1, fake.introClosed)
+    }
+    @Test @Config(qualifiers = "ar-w320dp-h560dp-hdpi") fun introSmall() { show(UiState(theme = ThemeMode.DARK, intro = true)); rule.onNodeWithText("التالي").performClick(); shot("31-intro-small") }
+
+    private val rel = Release(9, "0.3", "المصحف جوه التطبيق، وتعليم المقاطع.\nتحديد البداية والوقفة بالدوس.", "", "", 1)
+    @Test fun updateDialog() {
+        show(ui { copy(update = rel, updateAsk = true) }); rule.waitForIdle()
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/32-update.png")
+        rule.onNode(hasText("حدّث دلوقتي") and hasAnyAncestor(isDialog())).performClick(); rule.onNodeWithText("بعدين").performClick(); assertEquals(1 to 1, fake.updates to fake.laters)
+    }
+    @Test fun updateDialogBeforeSignIn() { show(UiState(theme = ThemeMode.LIGHT, update = rel, updateAsk = true, updateProgress = 0.4f)); rule.onNodeWithText("بينزل ٤٠٪").assertExists(); rule.onNodeWithText("بعدين").assertDoesNotExist() }
 }

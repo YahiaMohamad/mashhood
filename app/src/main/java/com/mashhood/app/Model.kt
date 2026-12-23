@@ -40,6 +40,8 @@ data class Entry(
     val r2From: Int = 0,
     /** سورة أخرى في الركعة التانية، كاملة */
     val short: Int = 0,
+    /** فارغ = المسجد الأساسي */
+    val mosque: String = "",
     val note: String = "",
     val review: Boolean = false,
     val createdAt: Long = System.currentTimeMillis(),
@@ -67,6 +69,11 @@ fun Entry.title(q: Quran): String {
         else -> "${s.name} من ${ar(from)} لـ ${ar(to)}"
     }
 }
+
+/** التاريخ الهجري للصلاة: المغرب والعشاء تبع ليلة اليوم اللي بعده */
+fun Entry.hijri(shift: Int): String = day?.let {
+    if (prayer == Prayer.MAGHRIB || prayer == Prayer.ISHA) "ليلة ${Dates.hijri(it.plusDays(1), shift)}" else Dates.hijri(it, shift)
+}.orEmpty()
 
 /** سطر تفصيل الركعتين، أو null لو لسه ما اتحددش */
 fun Entry.rakahLine(q: Quran): String? = when {
@@ -145,7 +152,7 @@ fun pagesText(p: Float): String {
 fun Entry.shareText(q: Quran, hijriShift: Int): String = buildString {
     val head = listOfNotNull(
         prayer.takeIf { it != Prayer.ANY }?.label,
-        day?.let { "${Dates.full(it)} (${Dates.hijri(it, hijriShift)})" },
+        day?.let { "${Dates.full(it)} (${hijri(hijriShift)})" },
     ).joinToString("، ")
     if (head.isNotEmpty()) appendLine(head)
     appendLine(title(q))

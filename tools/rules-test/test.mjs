@@ -12,10 +12,19 @@ await t('حساب تاني ما يقراش', no(getDoc(at(B)))); await t('ولا
 await t('ولا يكتب', no(setDoc(at(B), ok))); await t('ولا يمسح', no(deleteDoc(at(B))));
 await t('ولا يجمع سجلات الناس', no(getDocs(collectionGroup(B, 'entries'))));
 await t('من غير دخول ما يقراش', no(getDoc(at(X)))); await t('ولا يكتب', no(setDoc(at(X), ok)));
-for (const [k, v] of [['surah', 115], ['to', 300], ['prayer', 'x'], ['date', 'بكرة'], ['note', 'x'.repeat(501)], ['review', 'yes'], ['admin', true]])
+for (const [k, v] of [['surah', 115], ['to', 300], ['prayer', 'x'.repeat(21)], ['date', 'بكرة'], ['note', 'x'.repeat(501)]])
   await t(`يرفض ${k} غلط`, no(setDoc(at(A), { ...ok, [k]: v })));
 await t('إعداد الهجري', yes(setDoc(doc(A, 'users/imamA'), { hijriShift: -1 }, { merge: true })));
 await t('إعداد غلط', no(setDoc(doc(A, 'users/imamA'), { hijriShift: 9 }))); await t('إعداد حد تاني', no(setDoc(doc(B, 'users/imamA'), { hijriShift: 1 })));
+await t('إعدادات المناسبات', yes(setDoc(doc(A, 'users/imamA'), { season: 'auto', friday: 18, isra: true }, { merge: true })));
+await t('مقطع بمسجد', yes(setDoc(at(A), { ...ok, mosque: 'm2' })));
+const big = Object.fromEntries([...Array(45)].map((_, i) => ['k' + i, 1])); await t('حقول كتير مرفوضة', no(setDoc(at(A), { ...ok, ...big })));
+for (const k of ['mosques', 'marks', 'plans', 'learn']) {
+  await t(k + ' لصاحبه', yes(setDoc(doc(A, `users/imamA/${k}/m1`), { name: 'مسجد النور' }))); await t(k + ' يقراها', yes(getDocs(collection(A, `users/imamA/${k}`))));
+  await t(k + ' مقفولة على غيره', no(getDocs(collection(B, `users/imamA/${k}`)))); await t(k + ' ما يكتبش فيها', no(setDoc(doc(B, `users/imamA/${k}/m1`), { name: 'x' })));
+}
+await t('مجموعة مش معروفة مقفولة', no(setDoc(doc(A, 'users/imamA/other/x'), { a: 1 })));
+await t('ولا يجمع مساجد الناس', no(getDocs(collectionGroup(B, 'mosques'))));
 await t('أي مكان تاني مقفول', no(setDoc(doc(A, 'passages/x'), { a: 1 })));
 await t('صاحبه يمسح', yes(deleteDoc(at(A))));
 console.log(n, 'passed'); await env.cleanup(); process.exit(0);

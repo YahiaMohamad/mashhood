@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
+import java.time.LocalDateTime
 
 class MashhoodApp : Application() {
     val quran by lazy { Quran(assets.open("quran_meta.txt").bufferedReader().use { it.readText() }) }
@@ -33,19 +34,25 @@ data class Notice(val text: String, val undo: Entry? = null, val id: Long = Syst
 data class UiState(
     val account: Account? = null,
     val cloud: CloudState = CloudState(),
-    val today: LocalDate = LocalDate.now(),
+    val now: LocalDateTime = LocalDateTime.now(),
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    /** شاشات التعريف: أول فتح، أو من الإعدادات */
+    val intro: Boolean = false,
     val signingIn: Boolean = false,
     val signInError: String? = null,
     val deleting: Boolean = false,
     val notice: Notice? = null,
     val update: Release? = null,
+    /** شباك «فيه إصدار جديد» أول ما التطبيق يفتح */
+    val updateAsk: Boolean = false,
     val updateProgress: Float? = null,
     val checkingUpdate: Boolean = false,
     val importing: List<Entry>? = null,
     val version: String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
 ) {
+    val today: LocalDate get() = now.toLocalDate()
     val entries: List<Entry> get() = cloud.entries.orEmpty()
+    val settings: Settings get() = cloud.settings
 }
 
 /** كل ما تطلبه الشاشات؛ مفصول عن التنفيذ حتى تُختبر الشاشات وحدها */
@@ -63,9 +70,14 @@ interface Actions {
     fun confirmImport() {}
     fun cancelImport() {}
     fun setTheme(t: ThemeMode) {}
-    fun setHijriShift(n: Int) {}
+    fun saveSettings(s: Settings) {}
+    fun saveMosque(m: Mosque) {}
+    fun deleteMosque(m: Mosque) {}
+    fun showIntro() {}
+    fun closeIntro() {}
     fun checkUpdate() {}
     fun startUpdate() {}
+    fun laterUpdate() {}
     fun clearNotice() {}
 }
 
@@ -76,23 +88,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     private val updater = Updater(app)
     private val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
     private val local = MutableStateFlow(
-        UiState(theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", "")!!) }.getOrDefault(ThemeMode.SYSTEM)),
+        UiState(theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", "")!!) }.getOrDefault(ThemeMode.SYSTEM),
+            intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null),
     )
     val ui: StateFlow<UiState> = combine(local, cloud.account, cloud.state) { l, a, c -> l.copy(account = a, cloud = c) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, local.value.copy(account = cloud.account.value, cloud = cloud.state.value))
 
     private var waitingApk: File? = null
+    private var lastCheck = 0L
 
-    init { cloud.onWriteRejected = { say("السيرفر رفض آخر حفظ. راجع الإعدادات وجرّب تاني.") } }
+    init {
+        // الساعة تتحرك والتطبيق مفتوح: اليوم الجديد، والمغرب
+        viewModelScope.launch { while (true) { kotlinx.coroutines.delay(60_000); local.update { it.copy(now = LocalDateTime.now()) } } }
+    }
+
+    init { cloud.onWriteRejected = { say(if (cloud.state.value.oldRules) "محتاج تنشر قواعد الحماية الجديدة الأول" else "السيرفر رفض آخر حفظ. جرّب تاني.") } }
 
     private fun say(text: String, undo: Entry? = null) = local.update { it.copy(notice = Notice(text, undo)) }
     override fun clearNotice() = local.update { it.copy(notice = null) }
 
     /** كل ما التطبيق يرجع للشاشة: اليوم ممكن اتغيّر، والتثبيت ممكن بقى مسموح، ونشوف التحديث كل كام ساعة */
     fun onForeground() {
-        local.update { it.copy(today = LocalDate.now()) }
+        local.update { it.copy(now = LocalDateTime.now()) }
         waitingApk?.let { if (it.exists() && updater.canInstall()) install(it) }
-        if (System.currentTimeMillis() - prefs.getLong("updateCheck", 0) > 3 * 3_600_000L) check(manual = false)
+        // أول فتح دايمًا، وبعد كده كل ساعة لو التطبيق فضل شغال
+        if (System.currentTimeMillis() - lastCheck > 3_600_000L) check(manual = false)
     }
 
     // ---------- الحساب ----------
@@ -131,7 +151,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     override fun undo(e: Entry) { cloud.save(e); clearNotice() }
 
     override fun share(context: Context, e: Entry) {
-        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, e.shareText(quran, ui.value.cloud.hijriShift))
+        val i = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, e.shareText(quran, ui.value.settings.hijriShift))
         context.startActivity(Intent.createChooser(i, null))
     }
 
@@ -177,7 +197,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
 
     // ---------- الإعدادات ----------
     override fun setTheme(t: ThemeMode) { prefs.edit { putString("theme", t.name) }; local.update { it.copy(theme = t) } }
-    override fun setHijriShift(n: Int) = cloud.setHijriShift(n.coerceIn(-2, 2))
+    override fun showIntro() = local.update { it.copy(intro = true) }
+    override fun closeIntro() { prefs.edit { putBoolean("introSeen", true) }; local.update { it.copy(intro = false) } }
+    override fun saveSettings(s: Settings) = cloud.saveSettings(s)
+    override fun saveMosque(m: Mosque) = cloud.saveMosque(m)
+
+    /** مقاطع المسجد الممسوح ترجع للأساسي، فلا يضيع شيء من السجل */
+    override fun deleteMosque(m: Mosque) {
+        ui.value.entries.filter { it.mosque == m.id }.map { it.copy(mosque = "", updatedAt = System.currentTimeMillis()) }.let { if (it.isNotEmpty()) cloud.saveAll(it) }
+        cloud.deleteMosque(m.id); say("اتمسح ${m.name}")
+    }
 
     // ---------- التحديث ----------
     override fun checkUpdate() = check(manual = true)
@@ -188,8 +217,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         viewModelScope.launch {
             runCatching { updater.newer() }.fold(
                 { r ->
-                    prefs.edit { putLong("updateCheck", System.currentTimeMillis()) }
-                    local.update { it.copy(update = r) }
+                    lastCheck = System.currentTimeMillis()
+                    // لو قال «بعدين» على نفس الإصدار، نفكّره بعد يوم؛ والكارت في الرئيسية يفضل موجود
+                    val told = prefs.getInt("laterBuild", 0) == r?.build && lastCheck - prefs.getLong("laterAt", 0) < 24 * 3_600_000L
+                    local.update { it.copy(update = r, updateAsk = r != null && (manual || !told)) }
                     if (manual && r == null) say("معاك آخر إصدار")
                 },
                 { if (manual) say("ما قدرتش أوصل للتحديثات. اتأكد من النت.") },
@@ -205,8 +236,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         viewModelScope.launch {
             runCatching { updater.download(r) { p -> local.update { it.copy(updateProgress = p) } } }
                 .fold(::install) { say("التنزيل ما كملش. جرّب تاني.") }
-            local.update { it.copy(updateProgress = null) }
+            local.update { it.copy(updateProgress = null, updateAsk = false) }
         }
+    }
+
+    override fun laterUpdate() {
+        local.value.update?.let { r -> prefs.edit { putInt("laterBuild", r.build); putLong("laterAt", System.currentTimeMillis()) } }
+        local.update { it.copy(updateAsk = false) }
     }
 
     private fun install(apk: File) {

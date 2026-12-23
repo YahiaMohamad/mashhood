@@ -20,7 +20,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
 enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("الرئيسية", Icons.Default.Home), LOG("السجل", Icons.Default.DateRange),
+    HOME("الرئيسية", Icons.Default.Home), CALENDAR("الكالندر", Icons.Default.DateRange), LOG("السجل", Icons.Default.CheckCircle),
     BACKLOG("الباكلوج", Icons.AutoMirrored.Filled.List), SETTINGS("الإعدادات", Icons.Default.Settings),
 }
 
@@ -29,11 +29,13 @@ fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HO
     MashhoodTheme(ui.theme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
+                ui.intro -> IntroScreen(q, ui.account != null, { actions.closeIntro() })
                 ui.account == null -> SignInScreen(ui, actions)
                 ui.cloud.error != null -> ErrorScreen(ui, actions)
                 ui.cloud.entries == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 else -> MainScreen(ui, q, actions, startTab, startEdit)
             }
+            if (ui.updateAsk && !ui.intro) ui.update?.let { UpdateDialog(it, ui.updateProgress, actions) }
         }
     }
 }
@@ -67,6 +69,27 @@ private fun SignInScreen(ui: UiState, actions: Actions) {
 }
 
 @Composable
+private fun UpdateDialog(r: Release, progress: Float?, actions: Actions) {
+    AlertDialog(
+        // وهو بينزل ما يتقفلش بدوسة غلط
+        onDismissRequest = { if (progress == null) actions.laterUpdate() },
+        icon = { Image(painterResource(R.drawable.ic_logo), null, Modifier.size(44.dp, 50.dp)) },
+        title = { Text("فيه إصدار جديد" + if (r.name.isNotBlank()) ": \u2066${r.name}\u2069" else "", textAlign = TextAlign.Center) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (r.notes.isNotBlank()) Text(r.notes)
+                if (progress != null) {
+                    Spacer(Modifier.height(14.dp)); LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
+                    Text("بينزل ${ar((progress * 100).toInt())}٪", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = { if (progress == null) Button({ actions.startUpdate() }) { Text("حدّث دلوقتي") } },
+        dismissButton = { if (progress == null) TextButton({ actions.laterUpdate() }) { Text("بعدين") } },
+    )
+}
+
+@Composable
 private fun ErrorScreen(ui: UiState, actions: Actions) {
     val ctx = LocalContext.current
     Column(Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp), Arrangement.Center, Alignment.CenterHorizontally) {
@@ -88,6 +111,8 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // المقطع المفتوح للتعديل، مع هل هو جديد
     var editing by remember { mutableStateOf(startEdit?.let { it to true }) }
+    var mosque by remember { mutableStateOf<Pair<Mosque, Boolean>?>(null) }
+    val planner = remember(ui.cloud.entries, ui.cloud.mosques, ui.settings) { Planner(q, ui.entries, ui.cloud.mosques, ui.settings) }
     val snack = remember { SnackbarHostState() }
     LaunchedEffect(ui.notice?.id) {
         ui.notice?.let { n ->
@@ -96,7 +121,12 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         }
     }
     editing?.let { (e, isNew) ->
-        EditorScreen(e, isNew, ui, q, onClose = { editing = null }, onSave = { actions.save(it, savedText(it, ui)); editing = null })
+        EditorScreen(e, isNew, ui, q, planner, onClose = { editing = null }, onSave = { actions.save(it, savedText(it, ui)); editing = null })
+        return
+    }
+    mosque?.let { (x, isNew) ->
+        MosqueEditor(x, isNew, ui.settings.winter(ui.today), canDelete = !isNew && x.id != Mosque.MAIN, onClose = { mosque = null },
+            onSave = { actions.saveMosque(it); mosque = null }, onDelete = { actions.deleteMosque(x); mosque = null })
         return
     }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
@@ -121,17 +151,18 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                for (t in Tab.entries) NavigationBarItem(tab == t, { tab = t }, { Icon(t.icon, null) }, label = { Text(t.label) })
+                for (t in Tab.entries) NavigationBarItem(tab == t, { tab = t }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) })
             }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), Alignment.TopCenter) {
             val w = Modifier.widthIn(max = 640.dp).fillMaxSize()
             when (tab) {
-                Tab.HOME -> HomeScreen(ui, q, actions, add, edit, { tab = Tab.BACKLOG }, w)
-                Tab.LOG -> LogScreen(ui, q, actions, edit, w)
+                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, w)
+                Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, w)
+                Tab.LOG -> LogScreen(ui, q, planner, actions, edit, w)
                 Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, w)
-                Tab.SETTINGS -> SettingsScreen(ui, actions, w)
+                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, w)
             }
         }
     }
@@ -157,9 +188,4 @@ private fun savedText(e: Entry, ui: UiState): String = when (e.status) {
     Status.SAVED -> "اتحفظ في المفضلة"
     Status.PLANNED -> "اتسكّن ${e.day?.let { Dates.relative(it, ui.today) }.orEmpty()}"
     Status.DONE -> "اتسجّل"
-}
-
-/** تخمين الصلاة من الساعة، والمستخدم يغيّرها بدوسة */
-fun prayerNow(hour: Int = java.time.LocalTime.now().hour): Prayer = when (hour) {
-    in 2..14 -> Prayer.FAJR; in 15..18 -> Prayer.MAGHRIB; else -> Prayer.ISHA
 }

@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 /** surah = 0 في المقطع الجديد معناه إن السورة لسه ما اتختارتش، فنفتح القايمة على طول */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, onClose: () -> Unit, onSave: (Entry) -> Unit) {
+fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: Planner, onClose: () -> Unit, onSave: (Entry) -> Unit) {
     var e by remember { mutableStateOf(start) }
     var picking by remember { mutableStateOf(if (start.surah == 0) 1 else 0) }   // 1: السورة، 2: سورة الركعة التانية
     var calendar by remember { mutableStateOf(false) }
@@ -46,6 +46,8 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, onClose: (
 
     val s = q.surah(e.surah)
     val problem = e.problem(q)
+    val mosque = planner.mosqueOf(e)
+    val warnings = if (problem == null && e.status == Status.PLANNED && e.day != null) planner.warnings(e, Planner.Slot(e.day!!, e.prayer, mosque)) else emptyList()
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing,
@@ -65,6 +67,7 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, onClose: (
                         Text("${pagesText(e.totalLength(q))}${e.firstShare(q)?.let { "، والأولى ${ar(Math.round(it * 100))}٪" }.orEmpty()}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         e.firstShare(q)?.let { RakahBars(it, e.prayer.color()) }
                     }
+                    if (warnings.isNotEmpty()) Text(warnings.joinToString("، "), Modifier.padding(bottom = 6.dp), color = Prayer.MAGHRIB.color(), style = MaterialTheme.typography.bodySmall)
                     Button({ onSave(e) }, Modifier.fillMaxWidth().height(50.dp), enabled = problem == null) { Text("احفظ", style = MaterialTheme.typography.titleMedium) }
                 }
             }
@@ -108,11 +111,11 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, onClose: (
                 if (e.short == 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         NumberField(if (e.status == Status.DONE) "وقفت عند" else "هتقف عند", e.stop, Modifier.weight(1f)) { e = e.copy(stop = it) }
-                        NumberField("والتانية من", e.r2From, Modifier.weight(1f), if (e.stop > 0) ar(e.stop + 1) else "") { e = e.copy(r2From = it) }
+                        if (mosque.allowRepeat || e.r2From > 0) NumberField("والتانية من", e.r2From, Modifier.weight(1f), if (e.stop > 0) ar(e.stop + 1) else "") { e = e.copy(r2From = it) }
                     }
                     if (problem == null && e.repeated > 0) Text("هتعيد ${ayat(e.repeated)} في أول الركعة التانية", Modifier.padding(top = 4.dp), color = e.prayer.color(), style = MaterialTheme.typography.bodyMedium)
                     if (e.complete && e.from <= e.to && e.to <= s.count) {
-                        val hints = remember(e.surah, e.from, e.to) { q.stopHints(e.surah, e.from, e.to) }
+                        val hints = remember(e.surah, e.from, e.to, mosque.longFirst) { q.stopHints(e.surah, e.from, e.to, mosque.longFirst) }
                         if (hints.isNotEmpty()) FlowRow(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
                             for (h in hints) FilterChip(e.stop == h.ayah, { e = e.copy(stop = h.ayah, r2From = 0) }, { Text("${ar(h.ayah)}، ${h.why}") })
                         }
@@ -125,6 +128,12 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, onClose: (
                 val dated = e.status == Status.DONE || e.status == Status.PLANNED
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (p in if (dated) Prayer.daily else Prayer.entries) FilterChip(e.prayer == p, { e = e.copy(prayer = p) }, { Text(p.label) })
+                }
+                if (planner.mosques.size > 1) {
+                    Text("أنهي مسجد؟", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (x in planner.mosques) FilterChip(mosque.id == x.id, { e = e.copy(mosque = if (x.id == Mosque.MAIN) "" else x.id) }, { Text(x.name) })
+                    }
                 }
                 Text("إمتى؟", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
                 fun on(d: java.time.LocalDate) {
@@ -183,7 +192,7 @@ private fun recent(ui: UiState, short: Boolean): List<Int> {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SurahPicker(q: Quran, title: String, recent: List<Int>, short: Boolean, onClose: () -> Unit, onPick: (Int) -> Unit) {
+fun SurahPicker(q: Quran, title: String, recent: List<Int>, short: Boolean, onClose: () -> Unit, onPick: (Int) -> Unit) {
     var text by remember { mutableStateOf("") }
     val f = Quran.fold(text)
     val n = digits(text)

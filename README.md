@@ -6,7 +6,7 @@
 
 ## للمطوّر
 
-- Kotlin وCompose. كل الشاشات في `Screens.kt` و`Editor.kt`، والمنطق في `Model.kt` و`Quran.kt`، وFirestore في `Cloud.kt`.
+- Kotlin وCompose. الشاشات في `Screens.kt` و`CalendarScreen.kt` و`Editor.kt` و`MosqueScreen.kt` و`Intro.kt`، والمنطق في `Model.kt` و`Mosque.kt` (الخانات والتنبيهات والمناسبات) و`Quran.kt`، وFirestore في `Cloud.kt`.
 - `firestore.rules` بتتنشر يدوي من Firebase Console. اختبارها: `cd tools/rules-test && npm ci && npm test`.
 - اختبارات التطبيق: `gradle :app:testDebugUnitTest`. ولصور الشاشات ضيف `-Proborazzi.test.record=true` وهتطلع في `app/build/shots`.
 - أي push على `main` بيختبر ويبني APK موقّع. والنشر للناس بيحصل بس لو رسالة الـ commit بدأت بـ `release:`، والكلام اللي بيظهر في التحديث من `release-notes.txt`.

@@ -5,7 +5,13 @@ import org.json.JSONObject
 
 /** صيغة واحدة للحفظ على Firestore ولملف التصدير */
 object Codec {
-    fun toMap(e: Entry): Map<String, Any> = mapOf(
+    fun toMap(e: Entry): Map<String, Any> = buildMap {
+        putAll(base(e))
+        // الحقل يظهر بس لو المسجد مش الأساسي
+        if (e.mosque.isNotEmpty()) put("mosque", e.mosque)
+    }
+
+    private fun base(e: Entry): Map<String, Any> = mapOf(
         "prayer" to e.prayer.id, "status" to e.status.id, "date" to e.date,
         "surah" to e.surah, "from" to e.from, "to" to e.to, "stop" to e.stop, "r2From" to e.r2From, "short" to e.short,
         "note" to e.note.take(MAX_NOTE), "review" to e.review, "createdAt" to e.createdAt, "updatedAt" to e.updatedAt,
@@ -17,11 +23,58 @@ object Codec {
         return Entry(
             id = id, prayer = Prayer.of(m["prayer"] as? String), status = Status.of(m["status"] as? String),
             date = (m["date"] as? String).orEmpty(), surah = i("surah").coerceIn(1, 114),
-            from = i("from"), to = i("to"), stop = i("stop"), r2From = i("r2From"), short = i("short").coerceIn(0, 114),
+            from = i("from"), to = i("to"), stop = i("stop"), r2From = i("r2From"), short = i("short").coerceIn(0, 114), mosque = (m["mosque"] as? String).orEmpty(),
             note = (m["note"] as? String).orEmpty(), review = m["review"] == true,
             createdAt = l("createdAt"), updatedAt = l("updatedAt"),
         )
     }
+
+    // ---------- المساجد ----------
+    private fun rangeMap(r: PageRange) = mapOf("min" to r.min.toDouble(), "max" to r.max.toDouble())
+    private fun rangeOf(m: Any?, d: PageRange): PageRange {
+        val x = m as? Map<*, *> ?: return d
+        val lo = (x["min"] as? Number)?.toFloat() ?: d.min; val hi = (x["max"] as? Number)?.toFloat() ?: d.max
+        return if (lo > 0f && hi >= lo && hi <= 20f) PageRange(lo, hi) else d
+    }
+
+    fun toMap(m: Mosque): Map<String, Any> = mapOf(
+        "name" to m.name.take(60), "repeatDays" to m.repeatDays, "repeatAll" to m.repeatAll, "longFirst" to m.longFirst,
+        "allowRepeat" to m.allowRepeat, "order" to m.order,
+        "prefs" to m.prefs.entries.associate { (p, x) ->
+            p.id to mapOf(
+                "winter" to rangeMap(x.winter), "summer" to rangeMap(x.summer), "days" to x.days.map { it.value }.sorted(),
+                "short" to x.short.id, "kinds" to x.kinds.map { it.id },
+            )
+        },
+    )
+
+    fun mosque(id: String, m: Map<String, Any?>): Mosque {
+        val all = m["prefs"] as? Map<*, *>
+        return Mosque(
+            id = id, name = (m["name"] as? String)?.takeIf(String::isNotBlank) ?: "المسجد",
+            prefs = Mosque.defaults.mapValues { (p, d) ->
+                val x = all?.get(p.id) as? Map<*, *> ?: return@mapValues d
+                PrayerPrefs(
+                    rangeOf(x["winter"], d.winter), rangeOf(x["summer"], d.summer),
+                    (x["days"] as? List<*>)?.mapNotNull { n -> (n as? Number)?.toInt()?.takeIf { it in 1..7 }?.let(java.time.DayOfWeek::of) }?.toSet() ?: d.days,
+                    ShortMode.entries.firstOrNull { it.id == x["short"] } ?: d.short,
+                    (x["kinds"] as? List<*>)?.mapNotNull { k -> Kind.entries.firstOrNull { it.id == k } }?.toSet().orEmpty(),
+                )
+            },
+            repeatDays = ((m["repeatDays"] as? Number)?.toInt() ?: 14).coerceIn(0, 90), repeatAll = m["repeatAll"] != false,
+            longFirst = m["longFirst"] == true, allowRepeat = m["allowRepeat"] != false, order = (m["order"] as? Number)?.toLong() ?: 0L,
+        )
+    }
+
+    fun toMap(s: Settings): Map<String, Any> = mapOf(
+        "hijriShift" to s.hijriShift, "season" to s.season.id, "occasions" to s.occasions, "friday" to s.friday, "isra" to s.isra,
+    )
+
+    fun settings(m: Map<String, Any?>): Settings = Settings(
+        hijriShift = ((m["hijriShift"] as? Number)?.toInt() ?: 0).coerceIn(-2, 2),
+        season = SeasonMode.entries.firstOrNull { it.id == m["season"] } ?: SeasonMode.AUTO,
+        occasions = m["occasions"] != false, friday = ((m["friday"] as? Number)?.toInt() ?: Settings.SAJDAH).coerceIn(0, 114), isra = m["isra"] == true,
+    )
 
     fun export(entries: List<Entry>): String = JSONObject()
         .put("app", "mashhood").put("v", 1)

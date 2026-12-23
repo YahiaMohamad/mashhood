@@ -38,7 +38,10 @@ data class CloudState(
     val pending: Int = 0,
     /** البيانات المعروضة من الجهاز ولم تُؤكَّد من السيرفر بعد */
     val fromCache: Boolean = true,
-    val hijriShift: Int = 0,
+    val settings: Settings = Settings(),
+    val mosques: List<Mosque> = emptyList(),
+    /** القواعد المنشورة أقدم من التطبيق: السجل شغال، والمساجد والإعدادات لأ */
+    val oldRules: Boolean = false,
     val error: CloudError? = null,
 )
 
@@ -85,6 +88,7 @@ class Cloud(context: Context) {
     }
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
+    private fun mosques(uid: String) = userDoc(uid).collection("mosques")
     private fun entries(uid: String) = userDoc(uid).collection("entries")
 
     fun retry() = listen(auth.currentUser?.uid)
@@ -111,7 +115,16 @@ class Cloud(context: Context) {
             },
             userDoc(uid).addSnapshotListener { snap, e ->
                 if (listeningTo != uid || e != null || snap == null) return@addSnapshotListener
-                _state.value = _state.value.copy(hijriShift = (snap.getLong("hijriShift") ?: 0L).toInt().coerceIn(-2, 2))
+                _state.value = _state.value.copy(settings = Codec.settings(snap.data.orEmpty()))
+            },
+            mosques(uid).addSnapshotListener { snap, e ->
+                if (listeningTo != uid) return@addSnapshotListener
+                if (e != null) {
+                    Log.e(TAG, "mosques listen failed", e)
+                    if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) _state.value = _state.value.copy(oldRules = true)
+                    return@addSnapshotListener
+                }
+                _state.value = _state.value.copy(mosques = snap?.documents.orEmpty().mapNotNull { d -> d.data?.let { Codec.mosque(d.id, it) } }, oldRules = false)
             },
         )
     }
@@ -143,9 +156,19 @@ class Cloud(context: Context) {
         entries(uid).document(id).delete().addOnFailureListener(::rejected)
     }
 
-    fun setHijriShift(n: Int) {
+    fun saveSettings(s: Settings) {
         val uid = listeningTo ?: return
-        userDoc(uid).set(mapOf("hijriShift" to n), SetOptions.merge()).addOnFailureListener(::rejected)
+        userDoc(uid).set(Codec.toMap(s), SetOptions.merge()).addOnFailureListener(::rejected)
+    }
+
+    fun saveMosque(m: Mosque) {
+        val uid = listeningTo ?: return
+        mosques(uid).document(m.id).set(Codec.toMap(m)).addOnFailureListener(::rejected)
+    }
+
+    fun deleteMosque(id: String) {
+        val uid = listeningTo ?: return
+        mosques(uid).document(id).delete().addOnFailureListener(::rejected)
     }
 
     // ---------- الهوية ----------
@@ -190,7 +213,8 @@ class Cloud(context: Context) {
         val credential = googleCredential(activity)
         user.reauthenticate(credential).await()
         withTimeout(60_000) {
-            val docs = entries(user.uid).get(Source.SERVER).await().documents
+            val docs = entries(user.uid).get(Source.SERVER).await().documents +
+                runCatching { mosques(user.uid).get(Source.SERVER).await().documents }.getOrDefault(emptyList())
             for (part in docs.chunked(400)) {
                 val b = db.batch(); part.forEach { b.delete(it.reference) }; b.commit().await()
             }
