@@ -13,7 +13,7 @@ enum class Prayer(val id: String, val label: String) {
 }
 
 enum class Status(val id: String) {
-    /** باكلوج: من غير يوم */ BACKLOG("backlog"),
+    /** قايمة الانتظار: من غير يوم */ BACKLOG("backlog"),
     /** متسكّن في يوم ولسه */ PLANNED("planned"),
     /** اتصلت */ DONE("done"),
     /** مفضلة */ SAVED("saved");
@@ -44,6 +44,8 @@ data class Entry(
     val mosque: String = "",
     val note: String = "",
     val review: Boolean = false,
+    /** الصلاة خدت كام دقيقة من التكبير للتسليم؛ صفر = ما اتسجلش */
+    val minutes: Int = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = createdAt,
 ) {

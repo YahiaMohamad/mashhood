@@ -9,6 +9,7 @@ object Codec {
         putAll(base(e))
         // الحقل يظهر بس لو المسجد مش الأساسي
         if (e.mosque.isNotEmpty()) put("mosque", e.mosque)
+        if (e.minutes > 0) put("minutes", e.minutes)
     }
 
     private fun base(e: Entry): Map<String, Any> = mapOf(
@@ -24,7 +25,7 @@ object Codec {
             id = id, prayer = Prayer.of(m["prayer"] as? String), status = Status.of(m["status"] as? String),
             date = (m["date"] as? String).orEmpty(), surah = i("surah").coerceIn(1, 114),
             from = i("from"), to = i("to"), stop = i("stop"), r2From = i("r2From"), short = i("short").coerceIn(0, 114), mosque = (m["mosque"] as? String).orEmpty(),
-            note = (m["note"] as? String).orEmpty(), review = m["review"] == true,
+            note = (m["note"] as? String).orEmpty(), review = m["review"] == true, minutes = i("minutes").coerceIn(0, 240),
             createdAt = l("createdAt"), updatedAt = l("updatedAt"),
         )
     }
@@ -43,7 +44,7 @@ object Codec {
         "prefs" to m.prefs.entries.associate { (p, x) ->
             p.id to mapOf(
                 "winter" to rangeMap(x.winter), "summer" to rangeMap(x.summer), "days" to x.days.map { it.value }.sorted(),
-                "short" to x.short.id, "kinds" to x.kinds.map { it.id },
+                "short" to x.short.id, "kinds" to x.kinds.map { it.id }, "iqama" to x.iqama, "until" to x.until,
             )
         },
     )
@@ -59,6 +60,7 @@ object Codec {
                     (x["days"] as? List<*>)?.mapNotNull { n -> (n as? Number)?.toInt()?.takeIf { it in 1..7 }?.let(java.time.DayOfWeek::of) }?.toSet() ?: d.days,
                     ShortMode.entries.firstOrNull { it.id == x["short"] } ?: d.short,
                     (x["kinds"] as? List<*>)?.mapNotNull { k -> Kind.entries.firstOrNull { it.id == k } }?.toSet().orEmpty(),
+                    ((x["iqama"] as? Number)?.toInt() ?: -1).coerceIn(-1, 180), ((x["until"] as? Number)?.toInt() ?: -1).coerceIn(-1, 1439),
                 )
             },
             repeatDays = ((m["repeatDays"] as? Number)?.toInt() ?: 14).coerceIn(0, 90), repeatAll = m["repeatAll"] != false,
@@ -68,12 +70,15 @@ object Codec {
 
     fun toMap(s: Settings): Map<String, Any> = mapOf(
         "hijriShift" to s.hijriShift, "season" to s.season.id, "occasions" to s.occasions, "friday" to s.friday, "isra" to s.isra,
+        "city" to s.city, "samplePages" to s.samplePages.toDouble(), "sampleMin" to s.sampleMin.toDouble(), "fixedMin" to s.fixedMin.toDouble(),
     )
 
     fun settings(m: Map<String, Any?>): Settings = Settings(
         hijriShift = ((m["hijriShift"] as? Number)?.toInt() ?: 0).coerceIn(-2, 2),
         season = SeasonMode.entries.firstOrNull { it.id == m["season"] } ?: SeasonMode.AUTO,
         occasions = m["occasions"] != false, friday = ((m["friday"] as? Number)?.toInt() ?: Settings.SAJDAH).coerceIn(0, 114), isra = m["isra"] == true,
+        city = (m["city"] as? String).orEmpty(),
+        samplePages = ((m["samplePages"] as? Number)?.toFloat() ?: 2f).coerceIn(0.25f, 40f), sampleMin = ((m["sampleMin"] as? Number)?.toFloat() ?: 0f).coerceIn(0f, 240f), fixedMin = ((m["fixedMin"] as? Number)?.toFloat() ?: 4f).coerceIn(1f, 30f),
     )
 
     fun export(entries: List<Entry>): String = JSONObject()

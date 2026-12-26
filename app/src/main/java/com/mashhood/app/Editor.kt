@@ -67,6 +67,7 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: P
                         Text("${pagesText(e.totalLength(q))}${e.firstShare(q)?.let { "، والأولى ${ar(Math.round(it * 100))}٪" }.orEmpty()}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                         e.firstShare(q)?.let { RakahBars(it, e.prayer.color()) }
                     }
+                    if (problem == null && e.complete) Text(listOfNotNull(if (e.status == Status.PLANNED) planner.slotOf(e)?.let(planner::windowText) else null, planner.timeText(e, if (e.status == Status.PLANNED) planner.slotOf(e) else null)).joinToString("\n"), Modifier.padding(bottom = 6.dp), color = dim, style = MaterialTheme.typography.bodySmall)
                     if (warnings.isNotEmpty()) Text(warnings.joinToString("، "), Modifier.padding(bottom = 6.dp), color = Prayer.MAGHRIB.color(), style = MaterialTheme.typography.bodySmall)
                     Button({ onSave(e) }, Modifier.fillMaxWidth().height(50.dp), enabled = problem == null) { Text("احفظ", style = MaterialTheme.typography.titleMedium) }
                 }
@@ -146,7 +147,7 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: P
                     for (d in quick) FilterChip(dated && e.day == d, { on(d) }, { Text(Dates.relative(d, ui.today)) })
                     val other = dated && e.day !in quick
                     FilterChip(other, { calendar = true }, { Text(if (other) Dates.full(e.day!!) else "يوم تاني") })
-                    FilterChip(e.status == Status.BACKLOG, { e = e.copy(date = "", status = Status.BACKLOG) }, { Text("الباكلوج") })
+                    FilterChip(e.status == Status.BACKLOG, { e = e.copy(date = "", status = Status.BACKLOG) }, { Text("قايمة الانتظار") })
                     FilterChip(e.status == Status.SAVED, { e = e.copy(date = "", status = Status.SAVED) }, { Text("مفضلة") })
                 }
                 if (dated && e.day == ui.today) Row(Modifier.padding(top = 2.dp), Arrangement.spacedBy(8.dp)) {
@@ -159,6 +160,10 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: P
             Panel {
                 if (e.status != Status.DONE) Row(Modifier.fillMaxWidth().clickable { e = e.copy(review = !e.review) }, verticalAlignment = Alignment.CenterVertically) {
                     Text("محتاج مراجعة حفظ", Modifier.weight(1f)); Switch(e.review, { e = e.copy(review = it) })
+                }
+                if (e.status == Status.DONE) {
+                    NumberField("الصلاة خدت كام دقيقة؟", e.minutes, Modifier.fillMaxWidth()) { e = e.copy(minutes = it.coerceAtMost(240)) }
+                    Text("اختياري، من التكبير للتسليم. بيظبط حساب سرعتك.", Modifier.padding(top = 2.dp, bottom = 8.dp), color = dim, style = MaterialTheme.typography.bodySmall)
                 }
                 OutlinedTextField(e.note, { e = e.copy(note = it.take(Codec.MAX_NOTE)) }, Modifier.fillMaxWidth(), label = { Text("ملاحظة") }, minLines = 2)
             }
@@ -174,7 +179,7 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: P
 }
 
 @Composable
-private fun NumberField(label: String, value: Int, modifier: Modifier, hint: String = "", onChange: (Int) -> Unit) {
+fun NumberField(label: String, value: Int, modifier: Modifier, hint: String = "", onChange: (Int) -> Unit) {
     OutlinedTextField(
         if (value == 0) "" else ar(value), { onChange(digits(it)) }, modifier, label = { Text(label) }, singleLine = true,
         placeholder = { if (hint.isNotEmpty()) Text(hint) },

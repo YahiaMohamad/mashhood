@@ -41,7 +41,7 @@ class MushafState(page: Int) {
     }
 }
 
-private enum class Show(val label: String) { BACKLOG("الباكلوج"), PLANNED("المتسكّن"), DONE("اتصلى"), SAVED("المفضلة"), BOUNDS("الأرباع والركوعات") }
+private enum class Show(val label: String) { BACKLOG("قايمة الانتظار"), PLANNED("المتسكّن"), DONE("اتصلى"), SAVED("المفضلة"), BOUNDS("الأرباع والركوعات") }
 
 @Composable
 fun MushafScreen(
@@ -99,7 +99,7 @@ fun MushafScreen(
         val sel = st.sel
         if (sel == null) Text("دوس على أول آية في المقطع", Modifier.fillMaxWidth().padding(vertical = 5.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         else SelectionPanel(sel, q, planner, { st.sel = it }, { p -> st.jump = p }, onSave = { e ->
-            actions.save(e, if (sel.isNew) "اتحفظ في الباكلوج" else "اتحفظ"); st.sel = null
+            actions.save(e, if (sel.isNew) "اتحفظ في قايمة الانتظار" else "اتحفظ"); st.sel = null
         }, onContinue = { onContinue(sel.entry, sel.isNew) })
     }
     if (index) MushafIndex(q, { index = false }) { st.jump = it; index = false }
@@ -135,7 +135,7 @@ private fun SelectionPanel(sel: Selection, q: Quran, planner: Planner, set: (Sel
                         sel.pick == Pick.FROM -> "دوس على أول آية"
                         e.to == 0 -> "دوس على آخر آية، حتى لو في صفحة تانية"
                         problem != null -> problem
-                        else -> listOfNotNull(pagesText(e.totalLength(q)), e.firstShare(q)?.let { "الأولى ${ar(Math.round(it * 100))}٪" }, if (e.repeated > 0) "هتعيد ${ayat(e.repeated)}" else null, e.sajdaText(q)).joinToString("، ")
+                        else -> listOfNotNull(pagesText(e.totalLength(q)), planner.minutes(e)?.let { "حوالي ${minutes(it)}" }, e.firstShare(q)?.let { "الأولى ${ar(Math.round(it * 100))}٪" }, if (e.repeated > 0) "هتعيد ${ayat(e.repeated)}" else null, e.sajdaText(q)).joinToString("، ")
                     }, color = if (problem != null) MaterialTheme.colorScheme.error else dim, style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -168,7 +168,7 @@ private fun SelectionPanel(sel: Selection, q: Quran, planner: Planner, set: (Sel
         }
         if (e.from > 0) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Button({ if (sel.isNew) onContinue() else onSave(e) }, Modifier.weight(1f), enabled = problem == null) { Text(if (sel.isNew) "سجّله أو سكّنه" else "احفظ") }
-            OutlinedButton({ if (sel.isNew) onSave(e.copy(status = Status.BACKLOG, date = "")) else onContinue() }, enabled = problem == null) { Text(if (sel.isNew) "للباكلوج" else "تفاصيل") }
+            OutlinedButton({ if (sel.isNew) onSave(e.copy(status = Status.BACKLOG, date = "")) else onContinue() }, enabled = problem == null) { Text(if (sel.isNew) "لقايمة الانتظار" else "تفاصيل") }
         }
     }
 }

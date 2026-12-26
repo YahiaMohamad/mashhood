@@ -26,6 +26,10 @@ data class PrayerPrefs(
     val days: Set<DayOfWeek> = WEEK.toSet(),
     val short: ShortMode = ShortMode.SOMETIMES,
     val kinds: Set<Kind> = emptySet(),
+    /** الإقامة بعد الأذان بكام دقيقة؛ -1 = لسه ما اتكتبش */
+    val iqama: Int = -1,
+    /** عايز يخلّص قبل الساعة كام، بالدقايق من أول اليوم؛ -1 = من غير معاد */
+    val until: Int = -1,
 )
 
 data class Mosque(
@@ -67,6 +71,13 @@ data class Settings(
     /** فجر الجمعة: صفر = من غير اقتراح، 32 = السجدة والإنسان، وأي سورة تانية = مقطع منها */
     val friday: Int = SAJDAH,
     val isra: Boolean = false,
+    /** مدينة المواعيد؛ فارغ = من المنطقة الزمنية */
+    val city: String = "",
+    /** عينة السرعة: ركعتين بمجموع كام صفحة خدوا كام دقيقة؛ صفر = لسه */
+    val samplePages: Float = 2f,
+    val sampleMin: Float = 0f,
+    /** الفاتحة والركوع والسجود والتشهد في الركعتين */
+    val fixedMin: Float = 4f,
 ) {
     fun winter(d: LocalDate, zone: ZoneId = ZoneId.systemDefault()): Boolean = when (season) {
         SeasonMode.WINTER -> true
@@ -82,7 +93,9 @@ data class Settings(
 }
 
 /** كل ما تحتاجه الشاشات لتحكم على مقطع في يوم وصلاة ومسجد */
-class Planner(private val q: Quran, private val entries: List<Entry>, mosques: List<Mosque>, val settings: Settings) {
+class Planner(private val q: Quran, private val entries: List<Entry>, mosques: List<Mosque>, val settings: Settings, zone: ZoneId = ZoneId.systemDefault()) {
+    val city: City? = Cities.of(settings.city, zone)
+    val pace: Pace = Pace.of(settings, entries, q)
     val mosques: List<Mosque> = mosques.ifEmpty { listOf(Mosque()) }.sortedWith(compareBy({ it.id != Mosque.MAIN }, { it.order }))
     val main: Mosque get() = mosques.first()
 
@@ -128,6 +141,35 @@ class Planner(private val q: Quran, private val entries: List<Entry>, mosques: L
         }.minByOrNull { abs(it.day!!.toEpochDay() - s.day.toEpochDay()) }
     }
 
+    fun adhan(day: LocalDate, p: Prayer) = city?.let { Times.adhan(day, p, it) }
+
+    /** null لو الإقامة لسه ما اتكتبتش للصلاة دي في المسجد ده */
+    fun window(s: Slot): Window? {
+        val p = s.mosque.of(s.prayer); if (p.iqama < 0) return null
+        val a = adhan(s.day, s.prayer) ?: return null
+        return Window(a, a.plusMinutes(p.iqama.toLong()), if (p.until < 0) null else java.time.LocalTime.of(p.until / 60 % 24, p.until % 60))
+    }
+
+    /** الركعتين كلهم بالدقايق، أو null لو المقطع ناقص */
+    fun minutes(e: Entry): Int? = if (e.complete) pace.minutes(e.totalLength(q)) else null
+
+    /** هيعدّي المعاد بكام دقيقة، أو صفر */
+    fun late(e: Entry, s: Slot): Int { val w = window(s)?.minutes ?: return 0; val m = minutes(e) ?: return 0; return (m - w).coerceAtLeast(0) }
+
+    /** «الإقامة ٥:٣٦، ومعاك ٢٤ دقيقة لحد ٦:٠٠» */
+    fun windowText(s: Slot): String? {
+        val w = window(s) ?: return null; val n = w.minutes; val i = "الإقامة ${Times.text(w.iqama)}"
+        return when { n == null -> i; n <= 0 -> "$i، بعد معادك ${Times.text(w.until!!)}"; else -> "$i، ومعاك ${minutes(n)} لحد ${Times.text(w.until!!)}" }
+    }
+
+    /** «حوالي ١٣ دقيقة، وتخلص ٥:٤٩» */
+    fun timeText(e: Entry, s: Slot?): String? {
+        val m = minutes(e) ?: return null; val w = s?.let(::window)
+        return "حوالي ${minutes(m)}" + if (w != null) "، وتخلص ${Times.text(w.iqama.plusMinutes(m.toLong()))}" else ""
+    }
+
+    fun slotOf(e: Entry): Slot? = e.day?.takeIf { e.prayer != Prayer.ANY }?.let { Slot(it, e.prayer, mosqueOf(e)) }
+
     /** ملاحظات للتنبيه فقط، والقرار للإمام */
     fun warnings(e: Entry, s: Slot): List<String> = buildList {
         if (e.complete) {
@@ -135,6 +177,7 @@ class Planner(private val q: Quran, private val entries: List<Entry>, mosques: L
             // سماحية ثُمن صفحة، نفس دقة عرض الطول
             if (t > r.max + 0.125f) add("أطول من تفضيلك (${pagesText(t)})") else if (t < r.min - 0.125f) add("أقصر من تفضيلك (${pagesText(t)})")
         }
+        late(e, s).let { if (it > 0) add("هتعدّي ${Times.text(window(s)!!.until!!)} بـ${minutes(it)}") }
         repeatOf(e, s)?.let { o ->
             val n = (s.day.toEpochDay() - o.day!!.toEpochDay()).toInt()
             add(when {
@@ -156,7 +199,7 @@ class Planner(private val q: Quran, private val entries: List<Entry>, mosques: L
         if (q.isRubStart(e.surah, e.from)) add(Kind.RUB)
     }
 
-    /** ترتيب الباكلوج لخانة: الصلاة، ثم الطول، ثم التكرار والمراجعة، ثم اللي بيفضله */
+    /** ترتيب قايمة الانتظار لخانة: الصلاة، ثم الطول، ثم التكرار والمراجعة، ثم اللي بيفضله */
     fun score(e: Entry, s: Slot): Float {
         val p = s.mosque.of(s.prayer); val r = range(s); var x = 0f
         x += when (e.prayer) { s.prayer -> 6f; Prayer.ANY -> 5f; else -> 0f }
@@ -164,6 +207,8 @@ class Planner(private val q: Quran, private val entries: List<Entry>, mosques: L
             val t = e.totalLength(q)
             x += if (t in (r.min - 0.125f)..(r.max + 0.125f)) 4f else -minOf(4f, if (t > r.max) t - r.max else r.min - t)
         }
+        // اللي مش هيلحق المعاد ينزل تحت كل اللي بيلحق
+        if (late(e, s) > 0) x -= 6f
         if (repeatOf(e, s) != null) x -= 5f
         if (e.review) x -= 3f
         if (!e.complete) x -= 1f

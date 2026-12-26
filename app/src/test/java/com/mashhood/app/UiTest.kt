@@ -41,6 +41,7 @@ class UiTest {
         override fun signIn(activity: Context) { signIns++ }
     }
     private val fake = Fake()
+    @org.junit.Before fun zone() = java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Africa/Cairo"))
 
     private fun x(id: String, p: Prayer, st: Status, d: String, s: Int, a: Int, b: Int, stop: Int = 0, r2: Int = 0, short: Int = 0, note: String = "", review: Boolean = false) =
         Entry(id, p, st, d, s, a, b, stop, r2, short, note = note, review = review, createdAt = id.hashCode().toLong(), updatedAt = 0)
@@ -167,7 +168,7 @@ class UiTest {
     }
 
     @Test fun settingsOccasions() {
-        show(ui(), Tab.SETTINGS); rule.onNodeWithText("مقطع من الكهف").performScrollTo().performClick(); shot("26-occasions")
+        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("مقطع من الكهف")); rule.waitForIdle(); rule.onNodeWithText("مقطع من الكهف").performClick(); shot("26-occasions")
         assertEquals(18, fake.settings.single().friday)
     }
 
@@ -204,7 +205,7 @@ class UiTest {
         rule.onNodeWithText("دوس على آخر آية، حتى لو في صفحة تانية").assertExists()
         rule.onNodeWithText("آخر السورة ٦٠").performScrollTo().performClick()
         ayah("الذاريات", 51).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); shot("42-stop")
-        rule.onNodeWithText("للباكلوج").performClick()
+        rule.onNodeWithText("لقايمة الانتظار").performClick()
         fake.saved.single().run { assertEquals(listOf(51, 47, 60, 51), listOf(surah, from, to, stop)); assertEquals(Status.BACKLOG, status) }
     }
 
@@ -235,4 +236,37 @@ class UiTest {
         val y = listOf("آل عمران من ١٣٨ لـ ١٦٣", "الأنعام من ٥٩ لـ ٦٥").map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
         assertTrue(y[0] < y[1]); rule.onNodeWithText("الجزء ٤").assertExists()
     }
+
+    // ---------- المواعيد والوقت ----------
+    private val timed = Mosque(name = "مسجد الرحمة", prefs = Mosque.defaults + (Prayer.FAJR to Mosque.defaults.getValue(Prayer.FAJR).copy(iqama = 20, until = 360)) + (Prayer.MAGHRIB to Mosque.defaults.getValue(Prayer.MAGHRIB).copy(iqama = 10)))
+    private val paced = Settings(sampleMin = 9f)
+    private fun timedUi(list: List<Entry> = demo) = ui(list) { copy(cloud = cloud.copy(mosques = listOf(timed), settings = paced)) }
+
+    @Test fun homeTimes() {
+        show(timedUi(demo.filter { it.id != "g" } + x("z", Prayer.FAJR, Status.PLANNED, "2026-12-23", 3, 138, 163))); shot("50-home-times")
+        rule.onNodeWithText("ومعاك ٢٥ دقيقة لحد ٦:٠٠", substring = true).assertExists(); rule.onNodeWithText("اكتب الإقامة، وأحسب لك معاك وقت قد إيه").assertDoesNotExist()
+    }
+    @Test fun homeAsksForIqama() { show(ui()); rule.onNodeWithText("اكتب الإقامة، وأحسب لك معاك وقت قد إيه").performScrollTo().performClick(); rule.onNodeWithText("الإقامة بعد الأذان بكام دقيقة").assertExists() }
+    @Test fun slotTimes() {
+        show(timedUi(demo.filter { it.id != "f" }), Tab.CALENDAR); rule.onNodeWithTag("week").performScrollToKey("2026-12-24"); shot("51-calendar-times"); slot("2026-12-24", Prayer.FAJR).performClick(); rule.waitForIdle()
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/52-slot-times.png")
+        rule.onNodeWithText("يكفوا ٨ صفحات وربع", substring = true).assertExists(); rule.onNodeWithText("حوالي ٩ دقايق", substring = true).assertExists()
+    }
+    @Test fun mosqueTimes() {
+        show(ui(), Tab.SETTINGS); rule.onNodeWithContentDescription("عدّل المسجد").performScrollTo().performClick()
+        rule.onNodeWithText("الإقامة بعد الأذان بكام دقيقة").performScrollTo().performTextInput("20"); rule.onNodeWithText("أخلص قبل ساعة معينة").performScrollTo().performClick(); rule.waitForIdle()
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/53-clock.png")
+        rule.onNodeWithText("تمام").performClick(); rule.onNodeWithText("أخلص قبل ٦:٠٠ ص").assertExists(); shot("54-mosque-times"); rule.onNodeWithText("احفظ").performClick()
+        fake.mosques.single().of(Prayer.FAJR).run { assertEquals(20, iqama); assertEquals(360, until) }
+    }
+    @Test fun paceSettings() {
+        show(ui(), Tab.SETTINGS); rule.onNodeWithText("الصلاة كلها (دقايق)").performScrollTo().performTextInput("9"); shot("55-pace")
+        assertEquals(9f, fake.settings.last().sampleMin)
+        rule.onNodeWithText("غيّر المدينة").performScrollTo().performClick(); rule.waitForIdle(); rule.onNodeWithText("الجيزة").performClick(); assertEquals("giza", fake.settings.last().city)
+    }
+    @Test fun recordMinutes() {
+        show(timedUi(), edit = Entry(prayer = Prayer.FAJR, surah = 67, from = 1, to = 30, date = "2026-12-23", status = Status.DONE))
+        rule.onNodeWithText("الصلاة خدت كام دقيقة؟").performScrollTo().performTextInput("١٣"); shot("56-minutes"); rule.onNodeWithText("احفظ").performClick(); assertEquals(13, fake.saved.single().minutes)
+    }
+    @Test @Config(qualifiers = "ar-w320dp-h640dp-hdpi") fun smallTabs() { show(timedUi(), Tab.BACKLOG); shot("57-small-tabs") }
 }

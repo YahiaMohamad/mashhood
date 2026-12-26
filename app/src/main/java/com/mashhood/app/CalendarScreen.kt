@@ -44,7 +44,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 
-/** سحب مقطع من الباكلوج أو من خانة لخانة. المواقع كلها بالنسبة لجذر الشاشة. */
+/** سحب مقطع من قايمة الانتظار أو من خانة لخانة. المواقع كلها بالنسبة لجذر الشاشة. */
 private class Drag {
     var entry by mutableStateOf<Entry?>(null)
     var at by mutableStateOf(Offset.Zero)
@@ -164,7 +164,7 @@ fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, ed
         AlertDialog(
             onDismissRequest = { clash = null },
             title = { Text("الخانة فيها ${old.title(q)}") },
-            text = { Text(if (e.status == Status.PLANNED) "تبدّلهم مع بعض، ولا تخلّي الاتنين في نفس الصلاة؟" else "ترجّعه الباكلوج وتحط ${e.title(q)} مكانه؟") },
+            text = { Text(if (e.status == Status.PLANNED) "تبدّلهم مع بعض، ولا تخلّي الاتنين في نفس الصلاة؟" else "ترجّعه لقايمة الانتظار وتحط ${e.title(q)} مكانه؟") },
             confirmButton = {
                 TextButton({
                     val from = e.day
@@ -187,7 +187,7 @@ private fun summary(ui: UiState, p: Planner): String {
     val back = ui.entries.filter { it.status == Status.BACKLOG }; val review = back.count { it.review }; val days = p.plannedDays(ui.today)
     return listOfNotNull(
         if (days == 0) "لسه مفيش أيام متخططة" else "متخطط ${counted(days, "يوم", "يومين", "أيام", "يوم")}",
-        "في الباكلوج ${ar(back.size)}" + if (review > 0) "، منهم ${ar(review)} محتاج مراجعة" else "",
+        "في قايمة الانتظار ${ar(back.size)}" + if (review > 0) "، منهم ${ar(review)} محتاج مراجعة" else "",
     ).joinToString("، و").replace("، وفي", "، وفي")
 }
 
@@ -251,7 +251,10 @@ private fun SlotRow(
         if (list.isEmpty()) {
             val past = s.day < ui.today
             Row(Modifier.fillMaxWidth().clickable { onEmpty(s) }.heightIn(min = 44.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(name, Modifier.weight(1f), color = c, style = MaterialTheme.typography.labelLarge)
+                Column(Modifier.weight(1f)) {
+                    Text(name, color = c, style = MaterialTheme.typography.labelLarge)
+                    if (!past && planner.window(s)?.until != null) Text(planner.windowText(s)!!, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+                }
                 Icon(Icons.Default.Add, if (past) "سجّل $name" else "سكّن $name", tint = c.copy(alpha = 0.8f))
             }
             if (!past) planner.occasion(s)?.let { o ->
@@ -290,7 +293,7 @@ private fun BacklogTray(ui: UiState, q: Quran, drag: Drag, onDrop: (Entry, Plann
     val back = ui.entries.filter { it.status == Status.BACKLOG }.inMushafOrder(q)
     if (back.isEmpty()) return
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp)) {
-        Text("الباكلوج: دوس مطوّل على المقطع واسحبه للخانة", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Text("قايمة الانتظار: دوس مطوّل على المقطع واسحبه للخانة", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(back, { it.id }) { e ->
                 val c = e.prayer.color(); val held = drag.entry?.id == e.id
@@ -366,8 +369,12 @@ private fun SlotSheet(s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, 
             item {
                 Text(slotTitle(s, ui, planner), style = MaterialTheme.typography.titleLarge, color = s.prayer.color())
                 Text("الطول اللي بتفضّله: من ${pagesText(r.min)} لـ ${pagesText(r.max)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                planner.windowText(s)?.let { w ->
+                    val n = planner.window(s)?.minutes; val fit = if (n == null) 0f else kotlin.math.floor(planner.pace.pages(n) * 4) / 4
+                    Text(w + if (n == null || n <= 0) "" else if (fit < 0.25f) "، والوقت ضيق جدًا" else "، يكفوا ${pagesText(fit)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+                }
                 Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    FilterChip(!saved, { saved = false }, { Text("الباكلوج") }); FilterChip(saved, { saved = true }, { Text("المفضلة") })
+                    FilterChip(!saved, { saved = false }, { Text("قايمة الانتظار") }); FilterChip(saved, { saved = true }, { Text("المفضلة") })
                     Spacer(Modifier.weight(1f))
                     FilledTonalButton({ onNew(planner.place(Entry(surah = 0), s, ui.today)) }) { Text("مقطع جديد") }
                 }
@@ -380,12 +387,12 @@ private fun SlotSheet(s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, 
                     Panel(onClick = { onPick(o.entry) }) { Text(o.label, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge); EntryBody(o.entry, q) }
                 }
             }
-            if (list.isEmpty()) item { Text(if (saved) "المفضلة فاضية." else "الباكلوج فاضي. اختار «مقطع جديد».", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            if (list.isEmpty()) item { Text(if (saved) "المفضلة فاضية." else "قايمة الانتظار فاضية. اختار «مقطع جديد».", Modifier.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
             items(list, { it.id }) { e ->
                 Panel(onClick = { onPick(e) }) {
                     EntryBody(e, q, showPrayer = e.prayer != s.prayer, tags = false)
                     val w = planner.warnings(e, s)
-                    Text(if (w.isEmpty()) "مناسب، ${pagesText(e.totalLength(q))}" else w.joinToString("، "), Modifier.padding(top = 3.dp),
+                    Text((if (w.isEmpty()) "مناسب، ${pagesText(e.totalLength(q))}" else w.joinToString("، ")) + (planner.minutes(e)?.let { "، حوالي ${minutes(it)}" } ?: ""), Modifier.padding(top = 3.dp),
                         color = if (w.isEmpty()) MaterialTheme.colorScheme.primary else Prayer.MAGHRIB.color(), style = MaterialTheme.typography.labelMedium)
                 }
             }
@@ -400,9 +407,10 @@ fun EntrySheet(e: Entry, s: Planner.Slot, ui: UiState, q: Quran, planner: Planne
     val ctx = LocalContext.current
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(when (e.status) { Status.BACKLOG -> "في الباكلوج، ${e.prayer.label}"; Status.SAVED -> "في المفضلة"; else -> slotTitle(s, ui, planner) }, style = MaterialTheme.typography.titleLarge, color = e.prayer.color())
+            Text(when (e.status) { Status.BACKLOG -> "في قايمة الانتظار، ${e.prayer.label}"; Status.SAVED -> "في المفضلة"; else -> slotTitle(s, ui, planner) }, style = MaterialTheme.typography.titleLarge, color = e.prayer.color())
             Panel {
                 EntryBody(e, q)
+                if (e.status != Status.DONE) planner.timeText(e, planner.slotOf(e))?.let { Text(it, Modifier.padding(top = 3.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
                 if (e.status == Status.PLANNED) for (w in planner.warnings(e, s)) if (w != "محتاج مراجعة حفظ" && w != "ناقص تحديد") Text(w, Modifier.padding(top = 3.dp), color = Prayer.MAGHRIB.color(), style = MaterialTheme.typography.labelMedium)
             }
             if (e.status == Status.PLANNED && s.day <= ui.today) Button({ actions.save(e.copy(status = Status.DONE), "اتسجّلت"); onDismiss() }, Modifier.fillMaxWidth()) { Text("صليت بيها") }
@@ -412,7 +420,7 @@ fun EntrySheet(e: Entry, s: Planner.Slot, ui: UiState, q: Quran, planner: Planne
                 OutlinedButton(onEdit) { Text("عدّل") }
                 if (e.status == Status.PLANNED) {
                     FilledTonalButton({ moving = true }) { Text("انقله ليوم تاني") }
-                    OutlinedButton({ actions.save(e.copy(status = Status.BACKLOG, date = ""), "رجع الباكلوج"); onDismiss() }) { Text("رجّعه الباكلوج") }
+                    OutlinedButton({ actions.save(e.copy(status = Status.BACKLOG, date = ""), "رجع لقايمة الانتظار"); onDismiss() }) { Text("رجّعه لقايمة الانتظار") }
                 }
                 OutlinedButton({ actions.share(ctx, e) }) { Text("شارك") }
                 TextButton({ actions.delete(e); onDismiss() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("امسح") }

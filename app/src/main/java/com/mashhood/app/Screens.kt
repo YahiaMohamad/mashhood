@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -72,6 +73,7 @@ fun EntryBody(e: Entry, q: Quran, modifier: Modifier = Modifier, showPrayer: Boo
                 if (!tags) return@buildList
                 if (e.complete) add(pagesText(e.totalLength(q)) to dim)
                 if (e.from == 0) add("حدد البداية" to MaterialTheme.colorScheme.primary) else if (e.to == 0) add("حدد النهاية" to MaterialTheme.colorScheme.primary)
+                if (e.minutes > 0) add("خدت ${minutes(e.minutes)}" to dim)
                 e.sajdaText(q)?.let { add(it to dim) }
                 if (e.review) add("محتاج مراجعة حفظ" to MaterialTheme.colorScheme.error)
             }
@@ -94,7 +96,7 @@ private fun EntryMenu(e: Entry, actions: Actions, onEdit: () -> Unit, onDate: ((
             onMushaf?.let { DropdownMenuItem({ Text("في المصحف") }, close(it), leadingIcon = { Icon(Icons.Default.Search, null) }) }
             DropdownMenuItem({ Text("عدّل") }, close(onEdit), leadingIcon = { Icon(Icons.Default.Edit, null) })
             onDate?.let { DropdownMenuItem({ Text("سكّنه في يوم") }, close(it), leadingIcon = { Icon(Icons.Default.DateRange, null) }) }
-            copy?.let { DropdownMenuItem({ Text("ضيفه للباكلوج") }, close { it(e) }, leadingIcon = { Icon(Icons.Default.Add, null) }) }
+            copy?.let { DropdownMenuItem({ Text("ضيفه لقايمة الانتظار") }, close { it(e) }, leadingIcon = { Icon(Icons.Default.Add, null) }) }
             DropdownMenuItem({ Text("شارك") }, close { actions.share(ctx, e) }, leadingIcon = { Icon(Icons.Default.Share, null) })
             DropdownMenuItem({ Text("امسح") }, close { actions.delete(e) }, leadingIcon = { Icon(Icons.Default.Delete, null) })
         }
@@ -114,7 +116,7 @@ fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> 
 
 // ---------- الرئيسية ----------
 @Composable
-fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, modifier: Modifier) {
+fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, modifier: Modifier) {
     val t = ui.today
     val planned = ui.entries.filter { it.status == Status.PLANNED && it.day != null }.sortedWith(compareBy({ it.date }, { it.prayer.ordinal }))
     val late = planned.filter { it.day!! < t }
@@ -131,7 +133,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
                     EntryBody(e, q)
                     Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
                         Button({ actions.save(e.copy(status = Status.DONE), "اتسجّلت") }) { Text("صليت بيها") }
-                        OutlinedButton({ actions.save(e.copy(status = Status.BACKLOG, date = ""), "رجعت الباكلوج") }) { Text("رجّعها الباكلوج") }
+                        OutlinedButton({ actions.save(e.copy(status = Status.BACKLOG, date = ""), "رجعت لقايمة الانتظار") }) { Text("رجّعها لقايمة الانتظار") }
                     }
                 }
             }
@@ -139,12 +141,12 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
         for (p in Prayer.daily) {
             val list = ui.entries.filter { it.prayer == p && it.day == t && (it.status == Status.DONE || it.status == Status.PLANNED) }
             if (list.isEmpty() && planner.slots(t, p).isEmpty()) continue
-            item(p.id) { PrayerPanel(p, list, ui, q, actions, add, edit, pray, onMushaf) }
+            item(p.id) { PrayerPanel(p, list, ui, q, planner, actions, add, edit, pray, onMushaf, openMosque) }
         }
         if (next.isEmpty()) item {
             Panel(onClick = openCalendar) {
                 Text("خطط للأيام الجاية", style = MaterialTheme.typography.titleMedium)
-                Text("سكّن اللي في الباكلوج في الكالندر.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("سكّن اللي في قايمة الانتظار في الكالندر.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         } else {
             item { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Section("الجاي") }; TextButton(openCalendar) { Text("افتح الكالندر") } } }
@@ -157,7 +159,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
         }
         item {
             Panel(Modifier.padding(top = 4.dp), onClick = openBacklog) {
-                Text("في الباكلوج ${counted(backlog.size, "مقطع واحد", "مقطعين", "مقاطع", "مقطع").let { if (backlog.isEmpty()) "ولا مقطع" else it }}", style = MaterialTheme.typography.titleMedium)
+                Text("في قايمة الانتظار ${counted(backlog.size, "مقطع واحد", "مقطعين", "مقاطع", "مقطع").let { if (backlog.isEmpty()) "ولا مقطع" else it }}", style = MaterialTheme.typography.titleMedium)
                 val r = backlog.count { it.review }; val i = backlog.count { !it.complete }
                 val parts = listOfNotNull(
                     if (r > 0) "${ar(r)} محتاج مراجعة حفظ" else null, if (i > 0) "${ar(i)} ناقص تحديد" else null,
@@ -169,17 +171,29 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
 }
 
 @Composable
-private fun PrayerPanel(p: Prayer, list: List<Entry>, ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit) {
+private fun PrayerPanel(p: Prayer, list: List<Entry>, ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit) {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val last = ui.entries.filter { it.prayer == p && it.status == Status.DONE && it.day != null && it.day!! < ui.today }.maxByOrNull { it.date }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(p.label, Modifier.weight(1f), color = p.color(), style = MaterialTheme.typography.titleLarge)
+            Column(Modifier.weight(1f)) {
+                Text(p.label, color = p.color(), style = MaterialTheme.typography.titleLarge)
+                planner.adhan(ui.today, p)?.let { a ->
+                    val slots = planner.slots(ui.today, p)
+                    Text("الأذان ${Times.text(a)}" + (slots.singleOrNull()?.let(planner::windowText)?.let { "، و$it" } ?: ""), color = dim, style = MaterialTheme.typography.bodyMedium)
+                    if (slots.size > 1) for (s in slots) planner.windowText(s)?.let { Text("${s.mosque.name}: $it", color = dim, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
             if (list.isEmpty()) FilledTonalButton({ add(Entry(prayer = p, surah = 0, date = ui.today.toString(), status = Status.DONE)) }) { Text("سجّل") }
         }
         for (e in list) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EntryBody(e, q, Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable { edit(e) }.padding(vertical = 4.dp))
                 EntryMenu(e, actions, { edit(e) }, onMushaf = { onMushaf(e) })
+            }
+            if (e.status == Status.PLANNED) planner.slotOf(e)?.let { s ->
+                val late = planner.late(e, s)
+                planner.timeText(e, s)?.let { Text(it + if (late > 0) "، بعد معادك بـ${minutes(late)}" else "", color = if (late > 0) MaterialTheme.colorScheme.error else dim, style = MaterialTheme.typography.bodyMedium) }
             }
             if (e.status == Status.PLANNED) Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
                 Button({ actions.save(e.copy(status = Status.DONE), "اتسجّلت") }, Modifier.weight(1f)) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(6.dp)); Text("صليت بيها") }
@@ -190,6 +204,9 @@ private fun PrayerPanel(p: Prayer, list: List<Entry>, ui: UiState, q: Quran, act
             last?.let { "آخر مرة: ${it.title(q)}، ${Dates.ago(it.day!!, ui.today)}" } ?: "لسه مفيش حاجة متسجلة",
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium,
         )
+        // مرة واحدة: لحد ما يكتب إقامة الفجر
+        if (p == Prayer.FAJR && planner.adhan(ui.today, p) != null && planner.mosques.none { it.of(p).iqama >= 0 })
+            TextButton({ openMosque(planner.slots(ui.today, p).firstOrNull()?.mosque ?: planner.main) }) { Text("اكتب الإقامة، وأحسب لك معاك وقت قد إيه") }
     }
 }
 
@@ -248,13 +265,13 @@ fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (
 
 private fun toBacklog(e: Entry, actions: Actions) {
     val now = System.currentTimeMillis()
-    actions.save(e.copy(id = Entry.newId(), status = Status.BACKLOG, date = "", createdAt = now), "اتضاف للباكلوج")
+    actions.save(e.copy(id = Entry.newId(), status = Status.BACKLOG, date = "", createdAt = now), "اتضاف لقايمة الانتظار")
 }
 
 @Composable
 private fun Empty(text: String) = Text(text, Modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
 
-// ---------- الباكلوج ----------
+// ---------- قايمة الانتظار ----------
 @Composable
 fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, onMushaf: (Entry) -> Unit, modifier: Modifier) {
     var filter by rememberSaveable { mutableStateOf("all") }
@@ -267,7 +284,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
     val groups = list.groupBy { q.juz(it.surah, it.startAyah(q)) }.toList()
     val rowOf = HashMap<Int, Int>().apply { var i = if (groups.size > 1) 3 else 2; for ((j, l) in groups) { put(j, i); i += l.size + 1 } }
     LazyColumn(modifier, state, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header("الباكلوج", "اللي ناوي تصلي بيه، بترتيب المصحف") }
+        item { Header("قايمة الانتظار", "اللي ناوي تصلي بيه، بترتيب المصحف") }
         item {
             Chips(listOf("all" to "الكل ${ar(back.size)}") + Prayer.daily.map { p -> p.id to "${p.label} ${ar(back.count { it.prayer == p || it.prayer == Prayer.ANY })}" } + ("saved" to "المفضلة ${ar(saved.size)}"), filter) { filter = it }
         }
@@ -322,7 +339,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
     var confirm by remember { mutableStateOf<String?>(null) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { it?.let(actions::readImport) }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
-    LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(modifier.testTag("settings"), contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Header("الإعدادات") }
         if (ui.cloud.oldRules) item { RulesCard(actions) }
         item {
@@ -361,6 +378,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
                 }) { Text("ضيف مسجد") }
             }
         }
+        item { TimesPanel(st, planner, ui, actions) }
         item {
             Panel {
                 Text("طول الصلاة في الموسم", style = MaterialTheme.typography.titleMedium)
@@ -415,7 +433,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
             title = { Text(if (out) "تخرج من الحساب؟" else "تمسح كل حاجة؟") },
             text = {
                 Text(when {
-                    !out -> "السجل والباكلوج والمفضلة هيتمسحوا من السيرفر نهائي، ومش هيرجعوا. لو عايز نسخة، صدّرها الأول."
+                    !out -> "السجل وقايمة الانتظار والمفضلة هيتمسحوا من السيرفر نهائي، ومش هيرجعوا. لو عايز نسخة، صدّرها الأول."
                     ui.cloud.pending > 0 -> "فيه ${ar(ui.cloud.pending)} لسه ما اترفعوش. افتح النت واستنى «كله مرفوع» قبل ما تخرج."
                     else -> "بياناتك محفوظة على حسابك، وهترجع لما تدخل تاني."
                 })
@@ -456,5 +474,51 @@ private fun OccasionsPanel(st: Settings, q: Quran, actions: Actions) {
     }
     if (picking) androidx.compose.ui.window.Dialog({ picking = false }, androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         SurahPicker(q, "سورة فجر الجمعة", emptyList(), short = false, onClose = { picking = false }) { actions.saveSettings(st.copy(friday = it)); picking = false }
+    }
+}
+
+/** المدينة وسرعة القراءة: منهم بيتحسب كل مقطع هياخد قد إيه */
+@Composable
+private fun TimesPanel(st: Settings, planner: Planner, ui: UiState, actions: Actions) {
+    var picking by remember { mutableStateOf(false) }
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant; val pace = planner.pace
+    // نسخة محلية عشان الكتابة ما تستناش الرجوع من الحفظ
+    var x by remember(st) { mutableStateOf(st) }
+    fun set(n: Settings) { x = n; actions.saveSettings(n) }
+    Panel {
+        Text("المواعيد وسرعتك", style = MaterialTheme.typography.titleMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(planner.city?.let { c -> "${c.name}: " + Prayer.daily.mapNotNull { p -> planner.adhan(ui.today, p)?.let { "${p.label} ${Times.text(it)}" } }.joinToString("، ") } ?: "اختار مدينتك عشان المواعيد", Modifier.weight(1f), color = dim, style = MaterialTheme.typography.bodyMedium)
+            TextButton({ picking = true }) { Text("غيّر المدينة") }
+        }
+        Text("الإقامة والمعاد اللي تخلص قبله بيتكتبوا في إعدادات كل مسجد.", color = dim, style = MaterialTheme.typography.bodySmall)
+        Text("لو صليت ركعتين قريت فيهم", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall)
+        Chips((listOf(1f, 1.5f, 2f, 2.5f, 3f) + x.samplePages).distinct().sorted().map { it to pagesText(it) }, x.samplePages) { set(x.copy(samplePages = it)) }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            NumberField("الصلاة كلها (دقايق)", x.sampleMin.toInt(), Modifier.weight(1f)) { set(x.copy(sampleMin = it.coerceAtMost(240).toFloat())) }
+            NumberField("منها غير القراءة", x.fixedMin.toInt(), Modifier.weight(1f)) { if (it in 1..30) set(x.copy(fixedMin = it.toFloat())) }
+        }
+        Text("«غير القراءة» يعني الفاتحة والركوع والسجود والتشهد في الركعتين.", Modifier.padding(top = 4.dp), color = dim, style = MaterialTheme.typography.bodySmall)
+        val sec = Math.round(pace.page); val rate = "الصفحة في ${ar(sec / 60)}:${ar((sec % 60).toString().padStart(2, '0'))} دقيقة"
+        val bad = x.sampleMin > 0 && x.sampleMin * 60 <= x.fixedMin * 60 + 20 * x.samplePages
+        Text(
+            when {
+                bad -> "وقت الصلاة كلها لازم يبقى أكبر من اللي غير القراءة"
+                pace.known -> "سرعتك: $rate" + if (pace.samples > 1) "، من ${counted(pace.samples, "صلاة", "صلاتين", "صلوات", "صلاة")}" else ""
+                else -> "دلوقتي بحسب بتقدير عام: $rate. اكتب أرقامك عشان يبقى حسابك إنت."
+            }, Modifier.padding(top = 6.dp), color = if (bad) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+    if (picking) androidx.compose.ui.window.Dialog({ picking = false }) {
+        Column(Modifier.fillMaxWidth().heightIn(max = 560.dp).clip(MaterialTheme.shapes.large).background(MaterialTheme.colorScheme.surface).padding(16.dp)) {
+            Text("مدينتك", style = MaterialTheme.typography.titleLarge)
+            LazyColumn(Modifier.padding(top = 6.dp)) {
+                items(Cities.all, { it.id }) { c ->
+                    Row(Modifier.fillMaxWidth().clickable { set(x.copy(city = c.id)); picking = false }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(c.name, Modifier.weight(1f)); if (c.id == planner.city?.id) Icon(Icons.Default.Check, "المختارة", tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+        }
     }
 }

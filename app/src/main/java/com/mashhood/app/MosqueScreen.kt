@@ -16,10 +16,11 @@ import androidx.compose.ui.unit.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MosqueEditor(start: Mosque, isNew: Boolean, winterNow: Boolean, canDelete: Boolean, onClose: () -> Unit, onSave: (Mosque) -> Unit, onDelete: () -> Unit) {
+fun MosqueEditor(start: Mosque, isNew: Boolean, planner: Planner, today: java.time.LocalDate, winterNow: Boolean, canDelete: Boolean, onClose: () -> Unit, onSave: (Mosque) -> Unit, onDelete: () -> Unit) {
     var m by remember { mutableStateOf(start) }
     var p by remember { mutableStateOf(Prayer.FAJR) }
     var winter by remember { mutableStateOf(winterNow) }
+    var clock by remember { mutableStateOf(false) }
     var ask by remember { mutableStateOf("") }
     val close = { if (m == start) onClose() else ask = "close" }
     BackHandler { close() }
@@ -54,6 +55,16 @@ fun MosqueEditor(start: Mosque, isNew: Boolean, winterNow: Boolean, canDelete: B
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterChip(x.days.size == 7, { set(x.copy(days = if (x.days.size == 7) emptySet() else WEEK.toSet())) }, { Text("كل الأيام") })
                     for (d in WEEK) FilterChip(d in x.days, { set(x.copy(days = if (d in x.days) x.days - d else x.days + d)) }, { Text(Dates.weekday(d)) })
+                }
+                Text("الإقامة والوقت", Modifier.padding(top = 10.dp), style = MaterialTheme.typography.titleSmall)
+                NumberField("الإقامة بعد الأذان بكام دقيقة", x.iqama.coerceAtLeast(0), Modifier.fillMaxWidth()) { set(x.copy(iqama = if (it == 0) -1 else it.coerceAtMost(180))) }
+                Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(8.dp)) {
+                    FilterChip(x.until < 0, { set(x.copy(until = -1)) }, { Text("من غير معاد") })
+                    FilterChip(x.until >= 0, { clock = true }, { Text(if (x.until < 0) "أخلص قبل ساعة معينة" else "أخلص قبل ${Times.textFull(java.time.LocalTime.of(x.until / 60, x.until % 60))}") })
+                }
+                planner.adhan(today, p)?.let { a ->
+                    val w = planner.windowText(Planner.Slot(today, p, m)); val n = planner.window(Planner.Slot(today, p, m))?.minutes
+                    Text("النهارده: الأذان ${Times.text(a)}" + (w?.let { "، و$it" } ?: "") + if (n != null && n > 0) "، يكفوا ${pagesText(kotlin.math.floor(planner.pace.pages(n) * 4) / 4)}" else "", Modifier.padding(top = 4.dp), color = dim, style = MaterialTheme.typography.bodySmall)
                 }
                 val r = if (winter) x.winter else x.summer
                 Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -95,6 +106,17 @@ fun MosqueEditor(start: Mosque, isNew: Boolean, winterNow: Boolean, canDelete: B
             }
             if (canDelete) TextButton({ ask = "delete" }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("امسح المسجد ده") }
         }
+    }
+    if (clock) {
+        val first = if (x.until >= 0) x.until else if (p == Prayer.FAJR) 6 * 60 else planner.adhan(today, p)?.let { it.hour * 60 + it.minute + x.iqama.coerceAtLeast(10) + 20 } ?: (18 * 60)
+        val t = rememberTimePickerState(first / 60 % 24, first % 60, is24Hour = false)
+        AlertDialog(
+            onDismissRequest = { clock = false }, title = { Text("أخلص ${p.label} قبل") },
+            // الساعة قبل الدقايق حتى في الواجهة العربي
+            text = { CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) { TimePicker(t) } },
+            confirmButton = { TextButton({ set(x.copy(until = t.hour * 60 + t.minute)); clock = false }) { Text("تمام") } },
+            dismissButton = { TextButton({ clock = false }) { Text("إلغاء") } },
+        )
     }
     if (ask.isNotEmpty()) AlertDialog(
         onDismissRequest = { ask = "" },

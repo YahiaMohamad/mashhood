@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 
 enum class Tab(val label: String, val icon: ImageVector?) {
     HOME("الرئيسية", Icons.Default.Home), CALENDAR("الكالندر", Icons.Default.DateRange), MUSHAF("المصحف", null),
-    BACKLOG("الباكلوج", Icons.AutoMirrored.Filled.List), LOG("السجل", Icons.Default.CheckCircle), SETTINGS("الإعدادات", Icons.Default.Settings),
+    BACKLOG("قايمة الانتظار", Icons.AutoMirrored.Filled.List), LOG("السجل", Icons.Default.CheckCircle), SETTINGS("الإعدادات", Icons.Default.Settings),
 }
 
 @Composable
@@ -129,7 +129,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         return
     }
     mosque?.let { (x, isNew) ->
-        MosqueEditor(x, isNew, ui.settings.winter(ui.today), canDelete = !isNew && x.id != Mosque.MAIN, onClose = { mosque = null },
+        MosqueEditor(x, isNew, planner, ui.today, ui.settings.winter(ui.today), canDelete = !isNew && x.id != Mosque.MAIN, onClose = { mosque = null },
             onSave = { actions.saveMosque(it); mosque = null }, onDelete = { actions.deleteMosque(x); mosque = null })
         return
     }
@@ -142,7 +142,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(snack) },
         floatingActionButton = {
-            val label = if (tab == Tab.BACKLOG) "ضيف للباكلوج" else "سجّل قراءة"
+            val label = if (tab == Tab.BACKLOG) "ضيف لقايمة الانتظار" else "سجّل قراءة"
             // في الرئيسية كل صلاة ليها زرارها
             if (tab == Tab.LOG || tab == Tab.BACKLOG) ExtendedFloatingActionButton(
                 text = { Text(label) },
@@ -156,14 +156,14 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                for (t in Tab.entries) if (t != Tab.SETTINGS) NavigationBarItem(tab == t, { tab = t }, { t.icon?.let { Icon(it, null) } ?: Icon(painterResource(R.drawable.ic_book), null) }, label = { Text(t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) })
+                for (t in Tab.entries) if (t != Tab.SETTINGS) NavigationBarItem(tab == t, { tab = t }, { t.icon?.let { Icon(it, null) } ?: Icon(painterResource(R.drawable.ic_book), null) }, label = { Text(if (t == Tab.BACKLOG && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380) "الانتظار" else t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) })
             }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), Alignment.TopCenter) {
             val w = Modifier.widthIn(max = 640.dp).fillMaxSize()
             when (tab) {
-                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { tab = Tab.SETTINGS }, { praying = it }, ::toMushaf, w)
+                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { tab = Tab.SETTINGS }, { praying = it }, ::toMushaf, { mosque = it to false }, w)
                 Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, ::toMushaf, { praying = it }, w)
                 Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w)
                 Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
@@ -184,7 +184,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
             title = { Text("تستورد ${counted(list.size, "مقطع واحد", "مقطعين", "مقاطع", "مقطع")}؟") },
             text = {
                 Text(buildString {
-                    append("السجل ${ar(list.count { it.status == Status.DONE })}، والباكلوج ${ar(list.count { it.status == Status.BACKLOG })}، والمفضلة ${ar(list.count { it.status == Status.SAVED })}.")
+                    append("السجل ${ar(list.count { it.status == Status.DONE })}، وقايمة الانتظار ${ar(list.count { it.status == Status.BACKLOG })}، والمفضلة ${ar(list.count { it.status == Status.SAVED })}.")
                     if (again > 0) append("\nمنهم ${ar(again)} موجودين عندك، وهيرجعوا زي ما هم في الملف.")
                 })
             },
@@ -195,7 +195,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
 }
 
 private fun savedText(e: Entry, ui: UiState): String = when (e.status) {
-    Status.BACKLOG -> "اتحفظ في الباكلوج"
+    Status.BACKLOG -> "اتحفظ في قايمة الانتظار"
     Status.SAVED -> "اتحفظ في المفضلة"
     Status.PLANNED -> "اتسكّن ${e.day?.let { Dates.relative(it, ui.today) }.orEmpty()}"
     Status.DONE -> "اتسجّل"
