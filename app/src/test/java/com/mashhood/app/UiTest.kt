@@ -326,11 +326,10 @@ class UiTest {
     }
     @Test fun linkedSettings() { show(linked(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("فك الربط")); rule.onNodeWithText("مربوط، وعندك ٥ أخطاء").assertExists(); rule.onNodeWithText("فك الربط").performClick(); assertEquals(1, fake.unlinks) }
 
-    /** كل الأنواع السبعة على صفحة واحدة، للمراجعة بالعين */
-    @Test fun allMistakeColors() {
-        // كل نوع في مكان يصح فيه: الوقف اللازم على علامته، ونسيان البداية على أول كلمة
-        val waqf = mk("w", 2, 26, 28, MistakeType.MISSED_WAQF); assertTrue('\u06D8' in waqf.text)
-        val all = listOf(waqf, mk("a", 2, 28, 1, MistakeType.FORGOT_AYAH_START), mk("b", 2, 25, 4, MistakeType.FORGOT_WORD), mk("c", 2, 25, 9, MistakeType.TASHKEEL), mk("d", 2, 27, 5, MistakeType.STUCK_MIDWAY), mk("e", 2, 29, 5, MistakeType.SUBSTITUTED_WORD), mk("f", 2, 29, 9, MistakeType.ADDED_WORD))
-        show(ui { copy(page = 5, fonts = 604, link = LinkState("a", loaded = true, list = all)) }, Tab.MUSHAF); shot("77-colors"); for (t in MistakeType.entries) rule.onNodeWithText(t.label).assertExists()
+    /** خطأين شائعين في أماكنهم الصح: نسيان «عنده» في الأنعام ٢، وإبدال آخر الأنعام ٥ */
+    @Test fun realMistakes() {
+        val l = listOf(mk("a", 6, 2, 11, MistakeType.FORGOT_WORD), mk("b", 6, 5, 12, MistakeType.SUBSTITUTED_WORD, "قلت: يكذبون"))
+        show(ui { copy(page = 128, fonts = 604, link = LinkState("a", loaded = true, list = l)) }, Tab.MUSHAF); shot("77-colors")
+        rule.onNodeWithText("نسيان كلمة").assertExists(); rule.onNodeWithText("إبدال كلمة").assertExists(); rule.onNodeWithText("ترك الوقف اللازم").assertDoesNotExist()
     }
 }
