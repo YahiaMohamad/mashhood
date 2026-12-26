@@ -17,7 +17,7 @@ android {
         targetSdk = 36
         // رقم الإصدار = رقم تشغيل البناء على GitHub، فيعرف التطبيق أن هناك أحدث
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.6"
+        versionName = "0.6.1"
 
         val fb = Properties().apply { file("firebase.properties").inputStream().use { load(it) } }
         for ((field, key) in listOf(

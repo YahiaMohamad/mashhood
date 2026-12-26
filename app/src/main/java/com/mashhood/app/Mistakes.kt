@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
@@ -16,19 +17,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.tasks.await
 
-/** أنواع أخطاء «تثبيت الحفظ» بنفس أسمائها وألوانها هناك */
+/** أنواع أخطاء «تثبيت الحفظ»: نفس الأسماء والدلالات والألوان هناك بالحرف. أي تغيير هناك يتنقل هنا زي ما هو. */
 enum class MistakeType(val id: String, val label: String, val color: Color) {
     FORGOT_WORD("FORGOT_WORD", "نسيان كلمة", Color(0xFFE53935)),
     SUBSTITUTED_WORD("SUBSTITUTED_WORD", "إبدال كلمة", Color(0xFFFB8C00)),
     ADDED_WORD("ADDED_WORD", "زيادة كلمة", Color(0xFF1E88E5)),
     FORGOT_AYAH_START("FORGOT_AYAH_START", "نسيان بداية الآية", Color(0xFF8E24AA)),
     MISSED_WAQF("MISSED_WAQF", "ترك الوقف اللازم", Color(0xFF43A047)),
-    TASHKEEL("TASHKEEL", "تشكيل أو تجويد", Color(0xFF795548)),
-    STUCK_MIDWAY("STUCK_MIDWAY", "التعثّر في وسط الآية", Color(0xFFD81B60)),
-    /** نوع أضافه «تثبيت» بعد الإصدار ده: يظهر، وما يتغيّرش */
-    OTHER("", "خطأ", Color(0xFF78909C));
+    TASHKEEL("TASHKEEL", "خطأ في التشكيل أو التجويد", Color(0xFF795548)),
+    STUCK_MIDWAY("STUCK_MIDWAY", "التعثّر في وسط الآية", Color(0xFFD81B60));
 
-    companion object { fun of(id: String?) = entries.firstOrNull { it.id == id && it != OTHER } ?: OTHER }
+    /** لون الكلمة على الصفحة زي ما بيطلع في «تثبيت» بالظبط: 30٪ فوق ورقه الأصفر، من غير ما يختلط بلون صفحتنا */
+    val fill: Color get() = color.copy(alpha = 0.30f).compositeOver(PAPER)
+
+    companion object {
+        val PAPER = Color(0xFFF8EBC8)
+        /** نوع مش معروف: null، فما يظهرش بلون من عندنا. «تثبيت» نفسه بيعمل كده في إصداراته القديمة. */
+        fun of(id: String?) = entries.firstOrNull { it.id == id }
+    }
 }
 
 /** خطأ واحد على كلمة. للقراءة بس في مشهود. */
@@ -39,7 +45,8 @@ data class Mistake(val id: String, val surah: Int, val ayah: Int, val pos: Int, 
             if (m["deleted"] == true || ((m["resolved"] as? Number)?.toLong() ?: 0L) != 0L) return null
             val k = (m["word"] as? String)?.split(':')?.map { it.toIntOrNull() ?: 0 } ?: return null
             if (k.size != 3 || k[0] !in 1..114 || k[1] < 1 || k[2] < 1) return null
-            return Mistake(id, k[0], k[1], k[2], (m["text"] as? String).orEmpty(), MistakeType.of(m["type"] as? String), (m["note"] as? String).orEmpty().trim(), (m["group"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L)
+            val type = MistakeType.of(m["type"] as? String) ?: return null
+            return Mistake(id, k[0], k[1], k[2], (m["text"] as? String).orEmpty(), type, (m["note"] as? String).orEmpty().trim(), (m["group"] as? String).orEmpty(), (m["at"] as? Number)?.toLong() ?: 0L)
         }
     }
 }
@@ -56,6 +63,8 @@ class Mistakes(list: List<Mistake>) {
     val count: Int = groups(sorted).size
 
     fun at(w: Word): List<Mistake> = byAyah[w.surah to w.ayah]?.filter { it.pos == w.pos }.orEmpty()
+    /** الأنواع الموجودة في الصفحة، بترتيبها في «تثبيت» */
+    fun typesIn(p: PageData): List<MistakeType> = p.words.flatMap(::at).map { it.type }.distinct().sorted()
     fun inAyah(surah: Int, ayah: Int): Boolean = byAyah.containsKey(surah to ayah)
     /** كل كلمات التسجيل الواحد اللي الكلمة دي منه */
     fun around(l: List<Mistake>): List<MistakeGroup> = groups(l.flatMap { m -> if (m.group.isEmpty()) listOf(m) else sorted.filter { it.group == m.group } }.distinctBy { it.id })

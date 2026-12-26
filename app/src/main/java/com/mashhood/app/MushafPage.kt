@@ -137,11 +137,11 @@ fun MushafPageView(
                 sel?.entry?.let { e -> selection(e, layout, selColor) }
                 for ((w, l) in wrong) {
                     val b = w.box; val y = b.top + b.height * 0.08f; val hh = b.height * 0.84f; val types = l.map { it.type }.distinct(); val bar = 3.dp.toPx()
-                    drawRoundRect(l.last().type.color.copy(alpha = if (dark) 0.42f else 0.28f), Offset(b.left, y), Size(b.width, hh), CornerRadius(3.dp.toPx()))
+                    drawRect(l.last().type.fill, Offset(b.left, y), Size(b.width, hh))
                     types.forEachIndexed { i, t -> drawRect(t.color, Offset(b.left + i * b.width / types.size, y + hh - bar), Size(b.width / types.size, bar)) }
                 }
                 // 2) النص
-                drawText(layout, slots, page, face ?: hafs, hafs, mushaf, q, ink, accent, side, textW, lineH, top)
+                drawText(layout, slots, page, face ?: hafs, hafs, mushaf, q, ink, accent, side, textW, lineH, top, if (dark) wrong.mapTo(HashSet()) { it.first } else emptySet())
                 // 3) الأقواس والعلامات
                 for (m in shown) if (m.entry.id != sel?.entry?.id) bracket(m, layout, laneX(m.lane))
                 val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = ResourcesCompat.getFont(ctx, R.font.plex_medium); textSize = 9.5.dp.toPx(); textAlign = Paint.Align.CENTER }
@@ -209,10 +209,11 @@ private fun DrawScope.bracket(m: Mark, l: PageLayout, x: Float) {
 private fun DrawScope.drawText(
     l: PageLayout, slots: List<Slot>, page: Int, face: Typeface, hafs: Typeface, mushaf: MushafText, q: Quran, ink: Color, accent: Color,
     left: Float, width: Float, lineH: Float, top: Float,
+    /** كلمات على خلفية فاتحة في الوضع الغامق: حبرها غامق */ onLight: Set<Placed>,
 ) {
     val cv = drawContext.canvas.nativeCanvas
     val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply { typeface = face; textSize = l.textSize; color = ink.toArgb() }
-    for (w in l.words) cv.drawText(if (l.glyphs) w.word.glyph else w.word.text, w.x, w.baseline, p)
+    for (w in l.words) { p.color = (if (w in onLight) Color(0xFF1A1A1A) else ink).toArgb(); cv.drawText(if (l.glyphs) w.word.glyph else w.word.text, w.x, w.baseline, p) }
     val hp = Paint(p).apply { typeface = hafs; textAlign = Paint.Align.CENTER }
     slots.forEachIndexed { i, s ->
         val y = top + i * lineH; val cx = left + width / 2

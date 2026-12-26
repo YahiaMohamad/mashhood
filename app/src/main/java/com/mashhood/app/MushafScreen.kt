@@ -99,6 +99,11 @@ fun MushafScreen(
             }
         }
         val sel = st.sel
+        // دلالة الألوان اللي في الصفحة، زي الشريط اللي تحت في «تثبيت»
+        val types = if (on(Show.MISTAKES)) LocalMistakes.current.typesIn(src.text.page(st.page)) else emptyList()
+        if (sel == null && types.isNotEmpty()) FlowRow(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
+            for (t in types) Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).background(t.color, androidx.compose.foundation.shape.CircleShape)); Spacer(Modifier.width(5.dp)); Text(t.label, style = MaterialTheme.typography.labelSmall) }
+        }
         if (sel == null) Text("دوس على أول آية في المقطع", Modifier.fillMaxWidth().padding(vertical = 5.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
         else SelectionPanel(sel, q, planner, { st.sel = it }, { p -> st.jump = p }, onSave = { e ->
             actions.save(e, if (sel.isNew) "اتحفظ في قايمة الانتظار" else "اتحفظ"); st.sel = null

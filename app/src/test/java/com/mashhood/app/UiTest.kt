@@ -311,7 +311,7 @@ class UiTest {
         // دوسة على كلمة عليها خطأ تفتح ملاحظتها، ومنها يبدأ التحديد
         val to = ayah("الذاريات", 50).fetchSemanticsNode().boundsInRoot.center; val at = rule.onNodeWithTag("mushaf").fetchSemanticsNode().positionInRoot
         rule.onNodeWithTag("mushaf").performTouchInput { click(androidx.compose.ui.geometry.Offset(to.x - at.x, to.y - at.y)) }
-        rule.waitForIdle(); rule.onNodeWithText("الذاريات ٥٠، تشكيل أو تجويد").assertExists(); rule.onNodeWithTag("panel").assertDoesNotExist()
+        rule.waitForIdle(); rule.onNodeWithText("الذاريات ٥٠، خطأ في التشكيل أو التجويد").assertExists(); rule.onNodeWithTag("panel").assertDoesNotExist()
         rule.onNodeWithText("ابدأ مقطع من الآية دي").performClick(); rule.waitForIdle(); rule.onNodeWithText("الذاريات من ٥٠").assertExists()
     }
     @Test fun mistakesDark() { show(linked { copy(theme = ThemeMode.DARK) }, Tab.MUSHAF); shot("71-mistakes-dark") }
@@ -325,4 +325,10 @@ class UiTest {
         rule.onNodeWithTag("settings").performScrollToNode(hasText("الإسراء ٧٨")); shot("75-settings-end")
     }
     @Test fun linkedSettings() { show(linked(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("فك الربط")); rule.onNodeWithText("مربوط، وعندك ٥ أخطاء").assertExists(); rule.onNodeWithText("فك الربط").performClick(); assertEquals(1, fake.unlinks) }
+
+    /** كل الأنواع السبعة على صفحة واحدة، للمراجعة بالعين */
+    @Test fun allMistakeColors() {
+        val all = MistakeType.entries.mapIndexed { i, t -> mk("c$i", 51, 33 + i * 2, 1, t) }
+        show(ui { copy(page = 522, fonts = 604, link = LinkState("a", loaded = true, list = all)) }, Tab.MUSHAF); shot("77-colors"); for (t in MistakeType.entries) rule.onNodeWithText(t.label).assertExists()
+    }
 }
