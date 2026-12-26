@@ -155,7 +155,7 @@ fun MushafPageView(
             for ((k, l) in remember(layout) { layout.words.groupBy { it.word.surah to it.word.ayah } }) {
                 val r = l.first().box
                 Box(
-                    Modifier.absoluteOffset { IntOffset(r.left.toInt(), r.top.toInt()) }.size(with(den) { r.width.toDp() }, with(den) { r.height.toDp() })
+                    Modifier.align(androidx.compose.ui.AbsoluteAlignment.TopLeft).absoluteOffset { IntOffset(r.left.toInt(), r.top.toInt()) }.size(with(den) { r.width.toDp() }, with(den) { r.height.toDp() })
                         .semantics { contentDescription = "${q.surah(k.first).name} آية ${ar(k.second)}" + if (mistakes.inAyah(k.first, k.second)) "، عليها خطأ" else ""; onClick { tapAyah(k.first, k.second); true } },
                 )
             }

@@ -309,9 +309,10 @@ class UiTest {
     @Test fun mistakesOnMushaf() {
         show(linked(), Tab.MUSHAF); shot("70-mistakes")
         // دوسة على كلمة عليها خطأ تفتح ملاحظتها، ومنها يبدأ التحديد
-        rule.onNodeWithTag("mushaf").performTouchInput { val r = rule.onNodeWithTag("mushaf").fetchSemanticsNode().positionInRoot; click(androidx.compose.ui.geometry.Offset(295f - r.x, 1185f - r.y)) }
-        rule.waitForIdle(); rule.onNodeWithText("بنسى كل").assertExists(); rule.onNodeWithTag("panel").assertDoesNotExist(); rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/76-word.png")
-        rule.onNodeWithText("ابدأ مقطع من الآية دي").performClick(); rule.waitForIdle(); rule.onNodeWithText("الذاريات من ٤٩").assertExists()
+        val to = ayah("الذاريات", 50).fetchSemanticsNode().boundsInRoot.center; val at = rule.onNodeWithTag("mushaf").fetchSemanticsNode().positionInRoot
+        rule.onNodeWithTag("mushaf").performTouchInput { click(androidx.compose.ui.geometry.Offset(to.x - at.x, to.y - at.y)) }
+        rule.waitForIdle(); rule.onNodeWithText("الذاريات ٥٠، تشكيل أو تجويد").assertExists(); rule.onNodeWithTag("panel").assertDoesNotExist()
+        rule.onNodeWithText("ابدأ مقطع من الآية دي").performClick(); rule.waitForIdle(); rule.onNodeWithText("الذاريات من ٥٠").assertExists()
     }
     @Test fun mistakesDark() { show(linked { copy(theme = ThemeMode.DARK) }, Tab.MUSHAF); shot("71-mistakes-dark") }
     @Test fun mistakesInSelection() {
