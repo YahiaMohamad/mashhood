@@ -113,6 +113,7 @@ private fun Mihrab(modifier: Modifier, content: @Composable BoxScope.() -> Unit)
 
 @Composable
 fun IntroScreen(q: Quran, signedIn: Boolean, onDone: () -> Unit, startPage: Int = 0, mushaf: MushafText? = null) {
+    LaunchedEffect(Unit) { Insider.screen("onboarding") }
     val demo = remember { Demo(q) }
     val pager = rememberPagerState(startPage) { pages.size }
     val scope = rememberCoroutineScope()

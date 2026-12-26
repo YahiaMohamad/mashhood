@@ -43,6 +43,7 @@ fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HO
 @Composable
 private fun SignInScreen(ui: UiState, actions: Actions) {
     val ctx = LocalContext.current
+    LaunchedEffect(Unit) { Insider.screen("signin") }
     Column(
         Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
@@ -60,7 +61,7 @@ private fun SignInScreen(ui: UiState, actions: Actions) {
         TextButton({ actions.skipSignIn() }, enabled = !ui.signingIn) { Text("تخطّي", style = MaterialTheme.typography.titleMedium) }
         Spacer(Modifier.height(10.dp))
         Text(
-            "لو دخلت، سجلك يتحفظ على حسابك وتلاقيه على أي موبايل، ومحدش غيرك يشوفه.\nولو تخطّيت، التطبيق كله هيشتغل، والبيانات تفضل على الموبايل ده بس. وتقدر تدخل في أي وقت من الإعدادات.",
+            "لو دخلت، سجلك يتحفظ على حسابك وتلاقيه على أي موبايل، ومحدش غيرك يشوفه.\nولو تخطّيت، التطبيق كله هيشتغل، والبيانات تفضل على الموبايل ده بس. وتقدر تدخل في أي وقت من الإعدادات.\nولو دخلت، تقدر تبعتلنا رأيك أو مشكلة بإيميلك ونرد عليك. ولو مش عايز، ابعت من غير ما نعرف انت مين.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
         )
         ui.signInError?.let {
@@ -132,16 +133,27 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         }
     }
     editing?.let { (e, isNew) ->
+        LaunchedEffect(Unit) { Insider.screen("main") }
         EditorScreen(e, isNew, ui, q, planner, onMushaf = { x -> ms.open(x, q); ms.sel = ms.sel?.copy(isNew = isNew); editing = null; tab = Tab.MUSHAF }, onClose = { editing = null }, onSave = { actions.save(it, savedText(it, ui)); if (ms.sel?.entry?.id == it.id) ms.sel = null; editing = null })
         return
     }
     mosque?.let { (x, isNew) ->
+        LaunchedEffect(Unit) { Insider.screen("settings") }
         MosqueEditor(x, isNew, planner, ui.today, ui.settings.winter(ui.today), canDelete = !isNew && x.id != Mosque.MAIN, onClose = { mosque = null },
             onSave = { actions.saveMosque(it); mosque = null }, onDelete = { actions.deleteMosque(x); mosque = null })
         return
     }
+    // أسماء الشاشات في الأرقام (claude/family.md §2-ب)
+    val screen = when {
+        hadiths -> "hadiths"
+        publisher -> "publisher"
+        ramadan -> "ramadan"
+        praying != null -> "prayer"
+        else -> when (tab) { Tab.HOME -> "main"; Tab.CALENDAR -> "calendar"; Tab.MUSHAF -> "mushaf"; Tab.LOG -> "log"; Tab.BACKLOG -> "backlog"; Tab.SETTINGS -> "settings" }
+    }
+    LaunchedEffect(screen) { Insider.screen(screen) }
     if (hadiths) { HadithScreen(ui.hadiths) { hadiths = false }; return }
-    if (publisher) { PublisherScreen { publisher = false }; return }
+    if (publisher) { PublisherScreen(ui.account?.email.orEmpty()) { publisher = false }; return }
     if (ramadan) { RamadanScreen(ui, q, planner, actions, nights, onClose = { ramadan = false }, onAdd = { editing = it to true }, onEdit = { editing = it to false }, onPage = { ms.jump = it; ramadan = false; tab = Tab.MUSHAF }); return }
     praying?.let { PrayerView(it, q, mushaf?.text, { praying = null }) { toMushaf(it) }; return }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }

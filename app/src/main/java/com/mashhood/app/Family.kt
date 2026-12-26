@@ -15,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -41,8 +42,7 @@ data class Catalog(val publisher: String, val about: String, val apps: List<Fami
  * من النت لو متاح، ثم آخر نسخة نزلت، ثم النسخة اللي جوه التطبيق (assets/catalog).
  */
 object Family {
-    /** هيتغيّر لما الكتالوج يتنقل لريبو android-apps */
-    private const val BASE = "https://raw.githubusercontent.com/YahiaMohamad/tathbeet/main/catalog/"
+    private const val BASE = "https://raw.githubusercontent.com/YahiaMohamad/android-apps/main/"
     private const val WEEK_MS = 7 * 24 * 3_600_000L
     /** الاختبارات بتقفله عشان ما تعتمدش على النت */
     var online = true
@@ -90,8 +90,10 @@ private fun CatalogImage(path: String, modifier: Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PublisherScreen(onClose: () -> Unit) {
+fun PublisherScreen(email: String = "", onClose: () -> Unit) {
     BackHandler(onBack = onClose)
+    var feedback by rememberSaveable { mutableStateOf(false) }
+    if (feedback) { FeedbackScreen(email) { feedback = false }; return }
     val ctx = LocalContext.current; val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val catalog by produceState(Family.local(ctx)) { Family.refresh(ctx)?.let { value = it } }
     Scaffold(
@@ -104,6 +106,10 @@ fun PublisherScreen(onClose: () -> Unit) {
         LazyColumn(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val c = catalog ?: return@LazyColumn
             item { Panel { Text(c.publisher, style = MaterialTheme.typography.titleLarge); Text(c.about, Modifier.padding(top = 2.dp), color = dim, style = MaterialTheme.typography.bodyLarge) } }
+            item {
+                Button({ feedback = true }, Modifier.fillMaxWidth()) { Text("ابعت رأيك أو مشكلة") }
+                Text("بنعدّ أرقام استخدام من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", Modifier.padding(top = 6.dp), color = dim, style = MaterialTheme.typography.bodySmall)
+            }
             item { Text("تطبيقاتنا التانية", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
             items(c.others(ctx.packageName), { it.id }) { app ->
                 Panel {
@@ -116,7 +122,7 @@ fun PublisherScreen(onClose: () -> Unit) {
                         for (s in app.screenshots) CatalogImage(s, Modifier.height(260.dp).clip(MaterialTheme.shapes.medium))
                     }
                     val launch = ctx.packageManager.getLaunchIntentForPackage(app.id)
-                    Button({ runCatching { ctx.startActivity((launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(app.apk))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(if (launch != null) "افتح" else "نزّل") }
+                    Button({ Insider.count("family_tap"); runCatching { ctx.startActivity((launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(app.apk))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(if (launch != null) "افتح" else "نزّل") }
                 }
             }
         }

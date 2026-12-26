@@ -23,6 +23,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class MashhoodApp : Application() {
+    override fun onCreate() { super.onCreate(); Insider.init(this) }
     val fonts by lazy { PageFonts(this) }
     val quran by lazy { Quran(assets.open("quran_meta.txt").bufferedReader().use { it.readText() }) }
     val cloud by lazy { Cloud(this) }
@@ -134,6 +135,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
             mushaf.value = MushafSource(src) { p -> m.fonts.face(p).also { f -> if (f != null && local.value.fonts < MushafText.PAGES && download == null) countFonts() } }
             local.update { it.copy(fonts = n) }
         }
+        viewModelScope.launch { cloud.account.collect { Insider.user(it?.email.orEmpty()) } }
         // الربط تابع لحساب مشهود: خرج أو غيّره، يتفك
         viewModelScope.launch { cloud.account.collect { a -> val l = m.tathbeet.state.value; if (l.linked && !l.email.equals(a?.email, true)) m.tathbeet.unlink() } }
         // النت رجع: الصفحات اللي خطها ناقص تجيبه لوحدها
@@ -169,11 +171,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         local.update { it.copy(signingIn = true, signInError = null) }
         viewModelScope.launch {
             val err = cloud.signIn(activity)
+            // فاضي = المستخدم قفل نافذة جوجل بنفسه
+            if (err == null) Insider.count("signin_ok") else if (err.isNotEmpty()) Insider.count("signin_failed")
             local.update { it.copy(signingIn = false, signInError = err?.ifEmpty { null }) }
         }
     }
 
-    override fun skipSignIn() { local.update { it.copy(signInError = null) }; cloud.startGuest() }
+    override fun skipSignIn() { Insider.count("signin_skipped"); local.update { it.copy(signInError = null) }; cloud.startGuest() }
     override fun signOut(context: Context) { viewModelScope.launch { cloud.signOut(context) } }
 
     override fun deleteAccount(activity: Context) {
@@ -306,6 +310,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
                     lastCheck = System.currentTimeMillis()
                     // لو قال «بعدين» على نفس الإصدار، نفكّره بعد يوم؛ والكارت في الرئيسية يفضل موجود
                     val told = prefs.getInt("laterBuild", 0) == r?.build && lastCheck - prefs.getLong("laterAt", 0) < 24 * 3_600_000L
+                    if (r != null && (manual || !told)) Insider.count("update_shown")
                     local.update { it.copy(update = r, updateAsk = r != null && (manual || !told)) }
                     if (manual && r == null) say("معاك آخر إصدار")
                 },
@@ -318,10 +323,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     override fun startUpdate() {
         val r = local.value.update ?: return
         if (local.value.updateProgress != null) return
+        Insider.count("update_tapped")
         local.update { it.copy(updateProgress = 0f) }
         viewModelScope.launch {
             runCatching { updater.download(r) { p -> local.update { it.copy(updateProgress = p) } } }
-                .fold(::install) { say("التنزيل ما كملش. جرّب تاني.") }
+                .fold({ Insider.count("update_downloaded"); install(it) }) { Insider.count("update_failed"); say("التنزيل ما كملش. جرّب تاني.") }
             local.update { it.copy(updateProgress = null, updateAsk = false) }
         }
     }

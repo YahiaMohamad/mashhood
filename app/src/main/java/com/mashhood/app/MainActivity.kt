@@ -34,7 +34,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onStart() { super.onStart(); vm.onForeground() }
+    override fun onStart() { super.onStart(); vm.onForeground(); Insider.start() }
+    override fun onStop() { Insider.stop(); super.onStop() }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
 
     private fun handle(i: Intent?) {

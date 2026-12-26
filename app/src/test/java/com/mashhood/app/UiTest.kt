@@ -380,4 +380,15 @@ class UiTest {
         show(ui { copy(hadiths = allHadiths, hadithDay = HadithDay(13, 1)) }); rule.onNodeWithText("للإمام").assertDoesNotExist()
         rule.onNodeWithContentDescription("الإعدادات").performClick(); rule.onNodeWithTag("settings").performScrollToNode(hasText("أحاديث للإمام")); rule.waitForIdle(); rule.onNodeWithText("أحاديث للإمام").performClick(); rule.onNodeWithText(allHadiths[0].text).assertExists()
     }
+
+    // ---------- الرأي ----------
+    @Test fun feedbackFromPublisher() {
+        Family.online = false; Insider.live = false; Insider.init(org.robolectric.RuntimeEnvironment.getApplication())
+        show(ui()); rule.onNodeWithContentDescription("الإعدادات").performClick()
+        rule.onNodeWithTag("settings").performScrollToNode(hasText("عن الناشر وتطبيقاتنا")); rule.onNodeWithText("عن الناشر وتطبيقاتنا").performClick()
+        rule.onNodeWithText("بنعدّ أرقام استخدام من غير أسماء ولا محتوى، عشان نحسّن التطبيق.").assertExists(); shot("97-publisher")
+        rule.onNodeWithText("ابعت رأيك أو مشكلة").performClick(); rule.onNodeWithText("ابعت").assertIsNotEnabled()
+        rule.onNode(hasSetTextAction() and hasText("إيه اللي حصل؟")).performTextInput("الصفحة مش ظاهرة"); shot("98-feedback")
+        rule.onNodeWithText("ابعت").performClick(); rule.onNodeWithText("وصلنا، شكرًا").assertExists()
+    }
 }
