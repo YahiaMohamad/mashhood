@@ -75,6 +75,7 @@ fun EntryBody(e: Entry, q: Quran, modifier: Modifier = Modifier, showPrayer: Boo
                 if (e.from == 0) add("حدد البداية" to MaterialTheme.colorScheme.primary) else if (e.to == 0) add("حدد النهاية" to MaterialTheme.colorScheme.primary)
                 if (e.minutes > 0) add("خدت ${minutes(e.minutes)}" to dim)
                 e.sajdaText(q)?.let { add(it to dim) }
+                if (e.status != Status.DONE) LocalMistakes.current.of(e, q).size.let { if (it > 0) add(mistakesText(it) to MaterialTheme.colorScheme.error) }
                 if (e.review) add("محتاج مراجعة حفظ" to MaterialTheme.colorScheme.error)
             }
             if (marks.isNotEmpty()) FlowRow(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
@@ -334,7 +335,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
 
 // ---------- الإعدادات ----------
 @Composable
-fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, modifier: Modifier) {
+fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, mushaf: MushafText?, modifier: Modifier) {
     val st = ui.settings
     val ctx = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
@@ -380,6 +381,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
             }
         }
         item { TimesPanel(st, planner, ui, actions) }
+        item { LinkPanel(ui, actions) }
         item {
             Panel {
                 Text("طول الصلاة في الموسم", style = MaterialTheme.typography.titleMedium)
@@ -424,6 +426,12 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
         item {
             TextButton({ confirm = "delete" }, enabled = !ui.deleting, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(if (ui.deleting) "بيمسح…" else "امسح حسابي وكل بياناتي")
+            }
+        }
+        item {
+            Column(Modifier.fillMaxWidth().padding(top = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.ic_logo), null, Modifier.size(52.dp, 59.dp))
+                NameAyah(mushaf, Modifier.padding(top = 8.dp))
             }
         }
     }

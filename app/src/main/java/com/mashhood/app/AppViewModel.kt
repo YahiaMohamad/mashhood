@@ -26,6 +26,7 @@ class MashhoodApp : Application() {
     val fonts by lazy { PageFonts(this) }
     val quran by lazy { Quran(assets.open("quran_meta.txt").bufferedReader().use { it.readText() }) }
     val cloud by lazy { Cloud(this) }
+    val tathbeet by lazy { TathbeetLink(this) }
 }
 
 enum class ThemeMode(val label: String) { SYSTEM("زي الموبايل"), LIGHT("فاتح"), DARK("غامق") }
@@ -35,6 +36,7 @@ data class Notice(val text: String, val undo: Entry? = null, val id: Long = Syst
 data class UiState(
     val account: Account? = null,
     val cloud: CloudState = CloudState(),
+    val link: LinkState = LinkState(),
     val now: LocalDateTime = LocalDateTime.now(),
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** شاشات التعريف: أول فتح، أو من الإعدادات */
@@ -81,6 +83,9 @@ interface Actions {
     fun cancelImport() {}
     fun setTheme(t: ThemeMode) {}
     fun saveSettings(s: Settings) {}
+    fun linkTathbeet(activity: Context) {}
+    fun unlinkTathbeet() {}
+    fun retryTathbeet() {}
     fun savePlan(p: RamadanPlan) {}
     fun saveMosque(m: Mosque) {}
     fun deleteMosque(m: Mosque) {}
@@ -107,7 +112,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
             page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = prefs.getBoolean("fontsHint", false),
             intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null),
     )
-    val ui: StateFlow<UiState> = combine(local, cloud.account, cloud.state) { l, a, c -> l.copy(account = a, cloud = c) }
+    val ui: StateFlow<UiState> = combine(local, cloud.account, cloud.state, m.tathbeet.state) { l, a, c, t -> l.copy(account = a, cloud = c, link = t) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, local.value.copy(account = cloud.account.value, cloud = cloud.state.value))
 
     /** نص المصحف وتوزيعه؛ null لحد ما يتقرا من الملف أول ما التطبيق يفتح */
@@ -122,6 +127,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
             mushaf.value = MushafSource(src) { p -> m.fonts.face(p).also { f -> if (f != null && local.value.fonts < MushafText.PAGES && download == null) countFonts() } }
             local.update { it.copy(fonts = n) }
         }
+        // الربط تابع لحساب مشهود: خرج أو غيّره، يتفك
+        viewModelScope.launch { cloud.account.collect { a -> val l = m.tathbeet.state.value; if (l.linked && !l.email.equals(a?.email, true)) m.tathbeet.unlink() } }
         // النت رجع: الصفحات اللي خطها ناقص تجيبه لوحدها
         runCatching {
             app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
@@ -248,6 +255,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     override fun showIntro() = local.update { it.copy(intro = true) }
     override fun closeIntro() { prefs.edit { putBoolean("introSeen", true) }; local.update { it.copy(intro = false) } }
     override fun saveSettings(s: Settings) = cloud.saveSettings(s)
+    override fun linkTathbeet(activity: Context) {
+        val a = cloud.account.value ?: return
+        if (m.tathbeet.state.value.busy) return
+        viewModelScope.launch {
+            val err = m.tathbeet.link(a) {
+                try { cloud.googleToken(activity).let { it.id to it.idToken } } catch (e: androidx.credentials.exceptions.GetCredentialCancellationException) { null }
+            }
+            if (err == null) say("اتربط بتثبيت") else if (err.isNotEmpty()) say("الربط ما تمّش. التفاصيل في الإعدادات.")
+        }
+    }
+    override fun unlinkTathbeet() { m.tathbeet.unlink(); say("الربط اتفك. أخطاؤك في «تثبيت» زي ما هي.") }
+    override fun retryTathbeet() = m.tathbeet.retry()
     override fun savePlan(p: RamadanPlan) = cloud.savePlan(p)
     override fun saveMosque(m: Mosque) = cloud.saveMosque(m)
 

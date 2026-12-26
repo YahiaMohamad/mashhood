@@ -41,7 +41,7 @@ class MushafState(page: Int) {
     }
 }
 
-private enum class Show(val label: String) { BACKLOG("قايمة الانتظار"), PLANNED("المتسكّن"), DONE("اتصلى"), SAVED("المفضلة"), BOUNDS("الأرباع والركوعات") }
+private enum class Show(val label: String) { BACKLOG("قايمة الانتظار"), PLANNED("المتسكّن"), DONE("اتصلى"), SAVED("المفضلة"), BOUNDS("الأرباع والركوعات"), MISTAKES("أخطائي من تثبيت") }
 
 @Composable
 fun MushafScreen(
@@ -50,6 +50,7 @@ fun MushafScreen(
 ) {
     if (src == null) { Box(modifier, Alignment.Center) { CircularProgressIndicator() }; return }
     val pager = rememberPagerState(st.page - 1) { MushafText.PAGES }
+    var noted by remember { mutableStateOf<Pair<Word, List<Mistake>>?>(null) }
     var index by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }
     var hidden by rememberSaveable { mutableStateOf(listOf<String>()) }
     fun on(s: Show) = s.name !in hidden
@@ -75,7 +76,8 @@ fun MushafScreen(
                 IconButton({ menu = true }) { Icon(Icons.Default.Menu, "العلامات") }
                 DropdownMenu(menu, { menu = false }) {
                     Text("اعرض في المصحف", Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                    for (s in Show.entries) DropdownMenuItem({ Text(s.label) }, { hidden = if (on(s)) hidden + s.name else hidden - s.name }, leadingIcon = { Checkbox(on(s), null) })
+                    for (s in Show.entries) if (s != Show.MISTAKES || ui.link.linked) DropdownMenuItem({ Text(s.label) }, { hidden = if (on(s)) hidden + s.name else hidden - s.name }, leadingIcon = { Checkbox(on(s), null) })
+                    if (!ui.link.linked) { val ctx = androidx.compose.ui.platform.LocalContext.current; DropdownMenuItem({ Text("اربط أخطائي من تثبيت") }, { menu = false; actions.linkTathbeet(ctx) }) }
                     if (ui.fonts < MushafText.PAGES) { HorizontalDivider(); DropdownMenuItem({ Text("نزّل المصحف كله") }, { menu = false; actions.downloadMushaf() }) }
                 }
             }
@@ -89,7 +91,7 @@ fun MushafScreen(
             LaunchedEffect(p) { kotlinx.coroutines.delay(1200); ready = true }
             Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
                 if (!ready) CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else MushafPageView(p, src.text, q, face, marks, st.sel, MaterialTheme.colorScheme.primary, on(Show.BOUNDS),
+                else MushafPageView(p, src.text, q, face, marks, st.sel, MaterialTheme.colorScheme.primary, on(Show.BOUNDS), if (on(Show.MISTAKES)) LocalMistakes.current else Mistakes.NONE, { w, l -> noted = w to l },
                     onAyah = { s, a -> st.sel = tapAyah(st.sel, s, a) },
                     onMark = onEntry,
                     onBound = { s, a, b -> st.sel = Selection((st.sel?.entry ?: Entry(prayer = Prayer.ANY)).copy(surah = s, from = a, to = b, stop = 0, r2From = 0), Pick.STOP, st.sel?.isNew ?: true) },
@@ -102,6 +104,7 @@ fun MushafScreen(
             actions.save(e, if (sel.isNew) "اتحفظ في قايمة الانتظار" else "اتحفظ"); st.sel = null
         }, onContinue = { onContinue(sel.entry, sel.isNew) })
     }
+    noted?.let { (w, l) -> WordMistakes(l, q, { noted = null }) { noted = null; st.sel = tapAyah(null, w.surah, w.ayah) } }
     if (index) MushafIndex(q, { index = false }) { st.jump = it; index = false }
 }
 
@@ -135,7 +138,7 @@ private fun SelectionPanel(sel: Selection, q: Quran, planner: Planner, set: (Sel
                         sel.pick == Pick.FROM -> "دوس على أول آية"
                         e.to == 0 -> "دوس على آخر آية، حتى لو في صفحة تانية"
                         problem != null -> problem
-                        else -> listOfNotNull(pagesText(e.totalLength(q)), planner.minutes(e)?.let { "حوالي ${minutes(it)}" }, e.firstShare(q)?.let { "الأولى ${ar(Math.round(it * 100))}٪" }, if (e.repeated > 0) "هتعيد ${ayat(e.repeated)}" else null, e.sajdaText(q)).joinToString("، ")
+                        else -> listOfNotNull(pagesText(e.totalLength(q)), planner.minutes(e)?.let { "حوالي ${minutes(it)}" }, e.firstShare(q)?.let { "الأولى ${ar(Math.round(it * 100))}٪" }, if (e.repeated > 0) "هتعيد ${ayat(e.repeated)}" else null, LocalMistakes.current.of(e, q).size.let { if (it > 0) "عندك فيه ${mistakesText(it)}" else null }, e.sajdaText(q)).joinToString("، ")
                     }, color = if (problem != null) MaterialTheme.colorScheme.error else dim, style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -222,6 +225,7 @@ fun PrayerView(e: Entry, q: Quran, mushaf: MushafText?, onClose: () -> Unit, onM
             if (e.short > 0) item { RakahCard("الركعة التانية", e.short, 1, q.surah(e.short).count, q, mushaf, c) }
             else if (e.stop > 0) item { RakahCard("الركعة التانية", e.surah, e.secondStart, e.to, q, mushaf, c) }
             e.sajdaText(q)?.let { t -> item { Text(t, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) } }
+            item { EntryMistakes(e, q) }
             if (e.note.isNotBlank()) item { Text(e.note, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
         Button(onMushaf, Modifier.fillMaxWidth().padding(vertical = 12.dp).height(50.dp)) { Text("افتحه في المصحف", style = MaterialTheme.typography.titleMedium) }

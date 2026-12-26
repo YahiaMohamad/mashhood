@@ -29,11 +29,11 @@ fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HO
     MashhoodTheme(ui.theme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
-                ui.intro -> IntroScreen(q, ui.account != null, { actions.closeIntro() })
+                ui.intro -> IntroScreen(q, ui.account != null, { actions.closeIntro() }, mushaf = mushaf?.text)
                 ui.account == null -> SignInScreen(ui, actions)
                 ui.cloud.error != null -> ErrorScreen(ui, actions)
                 ui.cloud.entries == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                else -> MainScreen(ui, q, actions, startTab, startEdit, mushaf)
+                else -> CompositionLocalProvider(LocalMistakes provides remember(ui.link.list) { Mistakes(ui.link.list) }) { MainScreen(ui, q, actions, startTab, startEdit, mushaf) }
             }
             if (ui.updateAsk && !ui.intro) ui.update?.let { UpdateDialog(it, ui.updateProgress, actions) }
         }
@@ -172,7 +172,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
                 Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w)
                 Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
                 Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, ::toMushaf, w)
-                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, w)
+                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, mushaf?.text, w)
             }
         }
     }

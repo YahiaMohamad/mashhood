@@ -10,7 +10,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -392,7 +394,7 @@ private fun SlotSheet(s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, 
             items(list, { it.id }) { e ->
                 Panel(onClick = { onPick(e) }) {
                     EntryBody(e, q, showPrayer = e.prayer != s.prayer, tags = false)
-                    val w = planner.warnings(e, s)
+                    val w = planner.warnings(e, s) + LocalMistakes.current.of(e, q).size.let { if (it > 0) listOf("عندك فيه ${mistakesText(it)}") else emptyList() }
                     Text((if (w.isEmpty()) "مناسب، ${pagesText(e.totalLength(q))}" else w.joinToString("، ")) + (planner.minutes(e)?.let { "، حوالي ${minutes(it)}" } ?: ""), Modifier.padding(top = 3.dp),
                         color = if (w.isEmpty()) MaterialTheme.colorScheme.primary else Prayer.MAGHRIB.color(), style = MaterialTheme.typography.labelMedium)
                 }
@@ -407,7 +409,7 @@ fun EntrySheet(e: Entry, s: Planner.Slot, ui: UiState, q: Quran, planner: Planne
     var moving by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.background) {
-        Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(when (e.status) { Status.BACKLOG -> "في قايمة الانتظار، ${e.prayer.label}"; Status.SAVED -> "في المفضلة"; else -> slotTitle(s, ui, planner) }, style = MaterialTheme.typography.titleLarge, color = e.prayer.color())
             Panel {
                 EntryBody(e, q)
@@ -426,6 +428,7 @@ fun EntrySheet(e: Entry, s: Planner.Slot, ui: UiState, q: Quran, planner: Planne
                 OutlinedButton({ actions.share(ctx, e) }) { Text("شارك") }
                 TextButton({ actions.delete(e); onDismiss() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) { Text("امسح") }
             }
+            EntryMistakes(e, q)
         }
     }
     if (moving) DayPicker(s.day, { d ->

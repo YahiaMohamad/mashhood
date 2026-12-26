@@ -47,7 +47,7 @@ private class Demo(val q: Quran) {
 }
 
 private val pages = listOf(
-    Page("أهلًا بيك في مشهود", "رفيق الإمام في اختيار الآيات: تخطط هتصلي بإيه، وتعرف صليت بإيه.", emptyList()) {
+    Page("مشهود", "رفيق الإمام في اختيار الآيات: تخطط هتصلي بإيه، وتعرف صليت بإيه.", emptyList()) {
         Image(painterResource(R.drawable.ic_logo), null, Modifier.size(150.dp, 171.dp))
     },
     Page("سجّل اللي صليت بيه", "سجل لكل صلاة لوحدها، بالهجري والميلادي.", listOf("تسجيل في ثواني", "تعرف آخر مرة قريت من كل سورة", "تنبيه لو الآيات قريتها قريب")) { d ->
@@ -112,7 +112,7 @@ private fun Mihrab(modifier: Modifier, content: @Composable BoxScope.() -> Unit)
 }
 
 @Composable
-fun IntroScreen(q: Quran, signedIn: Boolean, onDone: () -> Unit, startPage: Int = 0) {
+fun IntroScreen(q: Quran, signedIn: Boolean, onDone: () -> Unit, startPage: Int = 0, mushaf: MushafText? = null) {
     val demo = remember { Demo(q) }
     val pager = rememberPagerState(startPage) { pages.size }
     val scope = rememberCoroutineScope()
@@ -139,6 +139,7 @@ fun IntroScreen(q: Quran, signedIn: Boolean, onDone: () -> Unit, startPage: Int 
                 }
                 Spacer(Modifier.height(22.dp))
                 Text(p.title, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+                if (n == 0) NameAyah(mushaf, Modifier.padding(top = 6.dp, bottom = 10.dp))
                 Text(p.text, Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
                 if (p.points.isNotEmpty()) Column(Modifier.padding(top = 14.dp).widthIn(max = 380.dp).fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
                     for (t in p.points) Row(verticalAlignment = Alignment.CenterVertically) {

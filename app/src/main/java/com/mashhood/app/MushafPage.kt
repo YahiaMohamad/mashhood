@@ -83,7 +83,7 @@ fun marksOf(entries: List<Entry>, color: (Entry) -> Color, q: Quran): List<Mark>
 
 @Composable
 fun MushafPageView(
-    page: Int, mushaf: MushafText, q: Quran, face: Typeface?, marks: List<Mark>, sel: Selection?, selColor: Color, bounds: Boolean,
+    page: Int, mushaf: MushafText, q: Quran, face: Typeface?, marks: List<Mark>, sel: Selection?, selColor: Color, bounds: Boolean, mistakes: Mistakes, onMistake: (Word, List<Mistake>) -> Unit,
     onAyah: (Int, Int) -> Unit, onMark: (Entry) -> Unit, onBound: (surah: Int, from: Int, to: Int) -> Unit, modifier: Modifier,
 ) {
     val ctx = LocalContext.current; val den = LocalDensity.current
@@ -102,6 +102,8 @@ fun MushafPageView(
         }
         val laneW = with(den) { 9.dp.toPx() }
         fun laneX(l: Int) = w - side + with(den) { 7.dp.toPx() } + l * laneW
+        val wrong = remember(layout, mistakes) { layout.words.mapNotNull { w -> mistakes.at(w.word).takeIf { it.isNotEmpty() }?.let { w to it } } }
+        val dark = LocalDark.current; val wrongNow by rememberUpdatedState(wrong); val tapWrong by rememberUpdatedState(onMistake); val picking by rememberUpdatedState(sel != null)
         val tapAyah by rememberUpdatedState(onAyah); val tapMark by rememberUpdatedState(onMark); val tapBound by rememberUpdatedState(onBound); val now by rememberUpdatedState(shown)
         // لوحة التحديد بتقصّر المساحة: لو أول المقطع استخبى تحتها، الصفحة تطلع لحده
         val scroll = rememberScrollState(); val view = constraints.maxHeight
@@ -123,12 +125,21 @@ fun MushafPageView(
                             ticks.firstOrNull { o.y in it.box.top - lineH / 2..it.box.bottom + lineH / 2 }?.word?.let { t ->
                                 if (q.isRubStart(t.surah, t.ayah)) tapBound(t.surah, t.ayah, q.rubEnd(t.surah, t.ayah)) else tapBound(t.surah, t.ayah, q.rukuEnd(t.surah, t.ayah))
                             }
-                        } else layout.at(o)?.let { tapAyah(it.surah, it.ayah) }
+                        } else layout.at(o)?.let { x ->
+                            // وإحنا بنحدد مقطع، الدوسة للتحديد؛ وغير كده الكلمة اللي عليها خطأ تفتح ملاحظتها
+                            val m = if (picking) null else wrongNow.firstOrNull { it.first.word === x }
+                            if (m != null) tapWrong(x, m.second) else tapAyah(x.surah, x.ayah)
+                        }
                     }
                 }.semantics { contentDescription = "صفحة ${ar(page)}" },
             ) {
                 // 1) التظليل تحت النص
                 sel?.entry?.let { e -> selection(e, layout, selColor) }
+                for ((w, l) in wrong) {
+                    val b = w.box; val y = b.top + b.height * 0.08f; val hh = b.height * 0.84f; val types = l.map { it.type }.distinct(); val bar = 3.dp.toPx()
+                    drawRoundRect(l.last().type.color.copy(alpha = if (dark) 0.42f else 0.28f), Offset(b.left, y), Size(b.width, hh), CornerRadius(3.dp.toPx()))
+                    types.forEachIndexed { i, t -> drawRect(t.color, Offset(b.left + i * b.width / types.size, y + hh - bar), Size(b.width / types.size, bar)) }
+                }
                 // 2) النص
                 drawText(layout, slots, page, face ?: hafs, hafs, mushaf, q, ink, accent, side, textW, lineH, top)
                 // 3) الأقواس والعلامات
@@ -145,7 +156,7 @@ fun MushafPageView(
                 val r = l.first().box
                 Box(
                     Modifier.absoluteOffset { IntOffset(r.left.toInt(), r.top.toInt()) }.size(with(den) { r.width.toDp() }, with(den) { r.height.toDp() })
-                        .semantics { contentDescription = "${q.surah(k.first).name} آية ${ar(k.second)}"; onClick { tapAyah(k.first, k.second); true } },
+                        .semantics { contentDescription = "${q.surah(k.first).name} آية ${ar(k.second)}" + if (mistakes.inAyah(k.first, k.second)) "، عليها خطأ" else ""; onClick { tapAyah(k.first, k.second); true } },
                 )
             }
         }

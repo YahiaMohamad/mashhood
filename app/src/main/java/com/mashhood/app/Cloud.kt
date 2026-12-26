@@ -53,7 +53,7 @@ enum class CloudError { DENIED, OTHER }
  * الكتابة تظهر فورًا وتقف في الطابور، وتُرفع وحدها لما الشبكة ترجع. لذلك لا ننتظر (await) أي كتابة عادية.
  */
 class Cloud(context: Context) {
-    private val app: FirebaseApp = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(
+    private val app: FirebaseApp = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME } ?: FirebaseApp.initializeApp(
         context,
         FirebaseOptions.Builder()
             .setApiKey(BuildConfig.FIREBASE_API_KEY)
@@ -197,7 +197,9 @@ class Cloud(context: Context) {
         "الدخول ما تمّش. اتأكد من النت وجرّب تاني.\n(${e.javaClass.simpleName})"
     }
 
-    private suspend fun googleCredential(activity: Context): AuthCredential {
+    private suspend fun googleCredential(activity: Context): AuthCredential = GoogleAuthProvider.getCredential(googleToken(activity).idToken, null)
+
+    suspend fun googleToken(activity: Context): GoogleIdTokenCredential {
         val manager = CredentialManager.create(activity)
         suspend fun attempt(o: CredentialOption): Credential =
             manager.getCredential(activity, GetCredentialRequest.Builder().addCredentialOption(o).build()).credential
@@ -209,7 +211,7 @@ class Cloud(context: Context) {
             attempt(GetSignInWithGoogleOption.Builder(web).build())
         }
         require(cred is CustomCredential && cred.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL)
-        return GoogleAuthProvider.getCredential(GoogleIdTokenCredential.createFrom(cred.data).idToken, null)
+        return GoogleIdTokenCredential.createFrom(cred.data)
     }
 
     suspend fun signOut(context: Context) {

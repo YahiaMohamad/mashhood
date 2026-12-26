@@ -17,13 +17,17 @@ android {
         targetSdk = 36
         // رقم الإصدار = رقم تشغيل البناء على GitHub، فيعرف التطبيق أن هناك أحدث
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.5"
+        versionName = "0.6"
 
         val fb = Properties().apply { file("firebase.properties").inputStream().use { load(it) } }
         for ((field, key) in listOf(
             "FIREBASE_API_KEY" to "apiKey", "FIREBASE_APP_ID" to "appId",
             "FIREBASE_PROJECT_ID" to "projectId", "FIREBASE_WEB_CLIENT_ID" to "webClientId",
         )) buildConfigField("String", field, "\"${fb.getProperty(key)}\"")
+        // مشروع «تثبيت الحفظ»، لقراءة أخطاء المستخدم منه لو ربطه
+        val tb = Properties().apply { file("tathbeet.properties").inputStream().use { load(it) } }
+        for ((field, key) in listOf("TATHBEET_API_KEY" to "apiKey", "TATHBEET_APP_ID" to "appId", "TATHBEET_PROJECT_ID" to "projectId"))
+            buildConfigField("String", field, "\"${tb.getProperty(key)}\"")
     }
     signingConfigs {
         // المفتاح وكلمة سره من أسرار GitHub، ولا يوجد أي منهما في الكود

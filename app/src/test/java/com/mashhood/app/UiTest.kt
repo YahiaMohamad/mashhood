@@ -35,7 +35,9 @@ class UiTest {
         val mosques = ArrayList<Mosque>(); val settings = ArrayList<Settings>(); var introClosed = 0; var updates = 0; var laters = 0
         override fun startUpdate() { updates++ }
         override fun laterUpdate() { laters++ }
-        val plans = ArrayList<RamadanPlan>()
+        val plans = ArrayList<RamadanPlan>(); var links = 0; var unlinks = 0
+        override fun linkTathbeet(activity: Context) { links++ }
+        override fun unlinkTathbeet() { unlinks++ }
         override fun savePlan(p: RamadanPlan) { plans += p }
         override fun saveMosque(m: Mosque) { mosques += m }
         override fun saveSettings(s: Settings) { settings += s }
@@ -198,7 +200,7 @@ class UiTest {
     @Test fun updateDialogBeforeSignIn() { show(UiState(theme = ThemeMode.LIGHT, update = rel, updateAsk = true, updateProgress = 0.4f)); rule.onNodeWithText("بينزل ٤٠٪").assertExists(); rule.onNodeWithText("بعدين").assertDoesNotExist() }
 
     // ---------- المصحف ----------
-    private fun ayah(s: String, a: Int) = rule.onAllNodesWithContentDescription("$s آية ${ar(a)}").onFirst()
+    private fun ayah(s: String, a: Int) = rule.onAllNodesWithContentDescription("$s آية ${ar(a)}", substring = true).onFirst()
 
     @Test fun mushafSelect() {
         show(ui { copy(page = 522, fonts = 20) }, Tab.MUSHAF); shot("40-mushaf")
@@ -298,4 +300,28 @@ class UiTest {
         rule.onNode(hasSetTextAction()).performTextInput("مريم"); rule.onNode(hasText("مريم") and !hasSetTextAction()).performClick(); rule.onNodeWithText("احفظ").performClick()
         fake.saved.single().run { assertTrue(prayer in Prayer.ramadan); assertTrue(date >= "2027-02-11"); assertEquals(19, surah) }
     }
+
+    // ---------- أخطاء تثبيت ----------
+    private fun mk(id: String, s: Int, a: Int, p: Int, t: MistakeType, note: String = "", group: String = "") = MushafText(File("src/main/assets/mushaf.txt").readLines(), q).ayah(s, a).let { Mistake(id, s, a, p, it[p - 1], t, note, group) }
+    private val wrong by lazy { listOf(mk("1", 51, 49, 2, MistakeType.FORGOT_WORD, "بنسى كل", ""), mk("2", 51, 50, 1, MistakeType.TASHKEEL), mk("3", 51, 50, 2, MistakeType.STUCK_MIDWAY, "", "g"), mk("4", 51, 50, 3, MistakeType.STUCK_MIDWAY, "", "g"), mk("5", 51, 50, 3, MistakeType.SUBSTITUTED_WORD), mk("6", 17, 20, 3, MistakeType.FORGOT_WORD)) }
+    private fun linked(more: UiState.() -> UiState = { this }) = ui { copy(page = 522, fonts = 604, link = LinkState("imam@example.com", loaded = true, list = wrong)).more() }
+
+    @Test fun mistakesOnMushaf() {
+        show(linked(), Tab.MUSHAF); shot("70-mistakes")
+        // دوسة على كلمة عليها خطأ تفتح ملاحظتها، ومنها يبدأ التحديد
+        rule.onNodeWithTag("mushaf").performTouchInput { val r = rule.onNodeWithTag("mushaf").fetchSemanticsNode().positionInRoot; click(androidx.compose.ui.geometry.Offset(295f - r.x, 1185f - r.y)) }
+        rule.waitForIdle(); rule.onNodeWithText("بنسى كل").assertExists(); rule.onNodeWithTag("panel").assertDoesNotExist(); rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/76-word.png")
+        rule.onNodeWithText("ابدأ مقطع من الآية دي").performClick(); rule.waitForIdle(); rule.onNodeWithText("الذاريات من ٤٩").assertExists()
+    }
+    @Test fun mistakesDark() { show(linked { copy(theme = ThemeMode.DARK) }, Tab.MUSHAF); shot("71-mistakes-dark") }
+    @Test fun mistakesInSelection() {
+        show(linked(), Tab.MUSHAF); rule.onAllNodesWithContentDescription("الذاريات آية ٤٧").onFirst().performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        rule.onNodeWithText("آخر السورة ٦٠").performScrollTo().performClick(); rule.onNodeWithText("عندك فيه ٤ أخطاء", substring = true).assertExists(); shot("72-mistakes-selection")
+    }
+    @Test fun mistakesBeforePrayer() { show(linked()); rule.onNodeWithText("خطأ").assertExists(); rule.onNodeWithText("وضع الصلاة").performScrollTo().performClick(); rule.onNodeWithText("خد بالك: خطأ من «تثبيت»").assertExists(); shot("73-mistakes-prayer") }
+    @Test fun linkSettings() {
+        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("اربط تثبيت")); rule.waitForIdle(); rule.onNodeWithText("اربط تثبيت").performClick(); assertEquals(1, fake.links); shot("74-link")
+        rule.onNodeWithTag("settings").performScrollToNode(hasText("الإسراء ٧٨")); shot("75-settings-end")
+    }
+    @Test fun linkedSettings() { show(linked(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("فك الربط")); rule.onNodeWithText("مربوط، وعندك ٥ أخطاء").assertExists(); rule.onNodeWithText("فك الربط").performClick(); assertEquals(1, fake.unlinks) }
 }

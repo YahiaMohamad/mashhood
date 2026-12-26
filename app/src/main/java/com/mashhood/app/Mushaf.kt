@@ -17,7 +17,7 @@ import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 
 /** كلمة في المصحف: glyph رمزها في خط صفحتها (مصحف المدينة)، وtext نصها العثماني من نفس المصدر */
-class Word(val surah: Int, val ayah: Int, val line: Int, val glyph: String, val text: String, val end: Boolean, val ayahStart: Boolean)
+class Word(val surah: Int, val ayah: Int, val line: Int, val glyph: String, val text: String, val end: Boolean, val ayahStart: Boolean, /** ترتيبها في الآية من 1، زي مفتاح الكلمة في «تثبيت» */ val pos: Int)
 
 class PageData(val page: Int, val words: List<Word>)
 
@@ -38,15 +38,18 @@ class MushafText(private val lines: List<String>, private val q: Quran) {
     fun page(p: Int): PageData = cache[p] ?: parse(p).also { cache[p] = it }
 
     private fun parse(p: Int): PageData {
-        var line = 0; var s = 0; var a = 0; var fresh = false
+        var line = 0; var s = 0; var a = 0; var fresh = false; var pos = 0
         val out = ArrayList<Word>(170)
         for (t in lines[p - 1].split('\t')) when {
             t.startsWith('#') -> line = t.drop(1).toInt()
-            t.startsWith('@') -> { val (x, y) = t.drop(1).split(':'); s = x.toInt(); a = y.toInt(); fresh = q.page(s, a) == p }
-            else -> { val w = t.split('|'); out += Word(s, a, line, w[0], w[1], w.size > 2, fresh); fresh = false }
+            t.startsWith('@') -> { val (x, y) = t.drop(1).split(':'); s = x.toInt(); a = y.toInt(); fresh = q.page(s, a) == p; pos = if (fresh) 0 else before(p, s, a) }
+            else -> { val w = t.split('|'); out += Word(s, a, line, w[0], w[1], w.size > 2, fresh, ++pos); fresh = false }
         }
         return PageData(p, out)
     }
+
+    /** كلمات الآية اللي في الصفحات اللي قبل دي، للآية الممتدة */
+    private fun before(p: Int, s: Int, a: Int): Int = if (p <= 1) 0 else page(p - 1).words.lastOrNull { it.surah == s && it.ayah == a }?.pos ?: 0
 
     /** الأسطر الخالية من الكلمات هي مواضع أسماء السور والبسملة */
     fun slots(p: Int): List<Slot> {
