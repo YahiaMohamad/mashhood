@@ -43,6 +43,7 @@ class UiTest {
         override fun saveSettings(s: Settings) { settings += s }
         override fun closeIntro() { introClosed++ }
         override fun signIn(activity: Context) { signIns++ }
+        var hadithClosed = 0; override fun closeHadith() { hadithClosed++ }
         var skips = 0; override fun skipSignIn() { skips++ }
     }
     private val fake = Fake()
@@ -366,5 +367,17 @@ class UiTest {
     @Test fun catalogMushaf() {
         show(showcase { copy(page = 548, cloud = cloud.copy(entries = emptyList())) }, Tab.MUSHAF); ayah("الحشر", 18).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.onNodeWithText("آخر السورة ٢٤").performScrollTo().performClick()
         ayah("الحشر", 21).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); shot("92-catalog-mushaf")
+    }
+
+    // ---------- أحاديث للإمام ----------
+    private val allHadiths by lazy { Hadith.parse(File("src/main/assets/hadith.json").readText()) }
+    @Test fun hadithOfTheDay() {
+        show(ui { copy(hadiths = allHadiths, hadithDay = HadithDay(0, 1)) }); shot("95-hadith"); rule.onNodeWithText(allHadiths[0].text).assertExists(); rule.onNodeWithText(allHadiths[1].text).assertDoesNotExist()
+        rule.onNodeWithContentDescription("اقفل حديث النهارده").performClick(); assertEquals(1, fake.hadithClosed)
+        rule.onNodeWithText("كل الأحاديث").performClick(); shot("96-hadiths"); rule.onNodeWithText(allHadiths[1].text).assertExists()
+    }
+    @Test fun hadithsFinished() {
+        show(ui { copy(hadiths = allHadiths, hadithDay = HadithDay(13, 1)) }); rule.onNodeWithText("للإمام").assertDoesNotExist()
+        rule.onNodeWithContentDescription("الإعدادات").performClick(); rule.onNodeWithTag("settings").performScrollToNode(hasText("أحاديث للإمام")); rule.waitForIdle(); rule.onNodeWithText("أحاديث للإمام").performClick(); rule.onNodeWithText(allHadiths[0].text).assertExists()
     }
 }

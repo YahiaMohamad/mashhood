@@ -118,7 +118,7 @@ fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> 
 
 // ---------- الرئيسية ----------
 @Composable
-fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, openRamadan: () -> Unit, modifier: Modifier) {
+fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, openRamadan: () -> Unit, openHadiths: () -> Unit, modifier: Modifier) {
     val t = ui.today
     val planned = ui.entries.filter { it.status == Status.PLANNED && it.day != null }.sortedWith(compareBy({ it.date }, { it.prayer.ordinal }))
     val late = planned.filter { it.day!! < t }
@@ -127,6 +127,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
     LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Header(Dates.full(t), Dates.hijriNow(ui.now, ui.settings.hijriShift)) { SyncBadge(ui.cloud); IconButton(openSettings) { Icon(Icons.Default.Settings, "الإعدادات") } } }
         ui.update?.let { r -> item { UpdateCard(r, ui.updateProgress, actions) } }
+        ui.hadithDay.of(ui.hadiths)?.let { h -> item("hadith") { HadithCard(h, { actions.closeHadith() }, openHadiths) } }
         if (late.isNotEmpty()) {
             item { Section("اتصلت ولا لأ؟") }
             items(late, { it.id }) { e ->
@@ -336,7 +337,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
 
 // ---------- الإعدادات ----------
 @Composable
-fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, openPublisher: () -> Unit, mushaf: MushafText?, modifier: Modifier) {
+fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, openPublisher: () -> Unit, openHadiths: () -> Unit, mushaf: MushafText?, modifier: Modifier) {
     val st = ui.settings
     val ctx = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
@@ -424,6 +425,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
                     }) { Text("ابعت التطبيق لحد") }
                 }
                 Row { TextButton({ actions.showIntro() }) { Text("شوف شاشات التعريف") }; TextButton(openPublisher) { Text("عن الناشر وتطبيقاتنا") } }
+                if (ui.hadiths.isNotEmpty()) TextButton(openHadiths) { Text("أحاديث للإمام") }
             }
         }
         if (ui.update != null) item { UpdateCard(ui.update, ui.updateProgress, actions) }

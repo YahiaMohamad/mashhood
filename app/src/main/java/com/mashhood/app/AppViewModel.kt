@@ -43,6 +43,8 @@ data class UiState(
     val intro: Boolean = false,
     /** آخر صفحة مفتوحة في المصحف */
     val page: Int = 1,
+    val hadiths: List<Hadith> = emptyList(),
+    val hadithDay: HadithDay = HadithDay(),
     /** عدد صفحات المصحف اللي خطوطها على الجهاز */
     val fonts: Int = 0,
     val fontsLoading: Boolean = false,
@@ -95,6 +97,7 @@ interface Actions {
     fun downloadMushaf() {}
     fun stopDownload() {}
     fun closeDownloadHint() {}
+    fun closeHadith() {}
     fun showIntro() {}
     fun closeIntro() {}
     fun checkUpdate() {}
@@ -111,6 +114,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     private val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
     private val local = MutableStateFlow(
         UiState(theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", "")!!) }.getOrDefault(ThemeMode.SYSTEM),
+            hadiths = Hadith.parse(app.assets.open("hadith.json").bufferedReader().use { it.readText() }),
+            hadithDay = HadithDay(prefs.getInt("hadithIndex", -1), prefs.getLong("hadithDay", Long.MIN_VALUE), prefs.getBoolean("hadithClosed", false)),
             page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = prefs.getBoolean("fontsHint", false),
             intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null && !cloud.state.value.guest),
     )
@@ -152,6 +157,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     fun onForeground() {
         cloud.retryMove()
         local.update { it.copy(now = LocalDateTime.now()) }
+        turnHadith()
         waitingApk?.let { if (it.exists() && updater.canInstall()) install(it) }
         // أول فتح دايمًا، وبعد كده كل ساعة لو التطبيق فضل شغال
         if (System.currentTimeMillis() - lastCheck > 3_600_000L) check(manual = false)
@@ -242,6 +248,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     override fun setTheme(t: ThemeMode) { prefs.edit { putString("theme", t.name) }; local.update { it.copy(theme = t) } }
     private suspend fun countFonts() { val n = withContext(Dispatchers.IO) { m.fonts.count() }; local.update { it.copy(fonts = n) } }
     override fun setPage(p: Int) { prefs.edit { putInt("page", p) } }
+    /** ينقل لحديث النهارده لو اليوم اتغيّر، ويفتكره */
+    private fun turnHadith() {
+        val old = local.value.hadithDay; val d = old.on(local.value.today.toEpochDay()); if (d == old) return
+        prefs.edit { putInt("hadithIndex", d.index); putLong("hadithDay", d.day); putBoolean("hadithClosed", false) }
+        local.update { it.copy(hadithDay = d) }
+    }
+    override fun closeHadith() { prefs.edit { putBoolean("hadithClosed", true) }; local.update { it.copy(hadithDay = it.hadithDay.copy(closed = true)) } }
     override fun closeDownloadHint() { prefs.edit { putBoolean("fontsHint", true) }; local.update { it.copy(downloadHintClosed = true) } }
     override fun stopDownload() { download?.cancel() }
     override fun downloadMushaf() {
