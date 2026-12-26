@@ -6,6 +6,13 @@
     <!-- التحديث من داخل التطبيق: فتح مثبّت أندرويد لملف APK المنزَّل -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- تطبيقاتنا التانية، عشان زرار «افتح» يعرف إنها متثبتة -->
+    <queries>
+        <package android:name="com.tathbeet.app" />
+        <package android:name="com.salahpath.app.adhan" />
+        <package android:name="com.salahpath.app.azkar" />
+    </queries>
+
     <application
         android:name=".MashhoodApp"
         android:allowBackup="false"

@@ -60,6 +60,7 @@ data class UiState(
     val importing: List<Entry>? = null,
     val version: String = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
 ) {
+    val guest: Boolean get() = account == null && cloud.guest
     val today: LocalDate get() = now.toLocalDate()
     val entries: List<Entry> get() = cloud.entries.orEmpty()
     val settings: Settings get() = cloud.settings
@@ -70,6 +71,7 @@ data class UiState(
 /** كل ما تطلبه الشاشات؛ مفصول عن التنفيذ حتى تُختبر الشاشات وحدها */
 interface Actions {
     fun signIn(activity: Context) {}
+    fun skipSignIn() {}
     fun signOut(context: Context) {}
     fun deleteAccount(activity: Context) {}
     fun retry() {}
@@ -110,7 +112,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     private val local = MutableStateFlow(
         UiState(theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", "")!!) }.getOrDefault(ThemeMode.SYSTEM),
             page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = prefs.getBoolean("fontsHint", false),
-            intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null),
+            intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null && !cloud.state.value.guest),
     )
     val ui: StateFlow<UiState> = combine(local, cloud.account, cloud.state, m.tathbeet.state) { l, a, c, t -> l.copy(account = a, cloud = c, link = t) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, local.value.copy(account = cloud.account.value, cloud = cloud.state.value))
@@ -140,6 +142,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         viewModelScope.launch { while (true) { kotlinx.coroutines.delay(60_000); local.update { it.copy(now = LocalDateTime.now()) } } }
     }
 
+    init { cloud.onMoved = { n -> say("${counted(n, "المقطع اللي كان على الموبايل اتنقل", "المقطعين اللي كانوا على الموبايل اتنقلوا", "مقاطع كانت على الموبايل اتنقلت", "مقطع كانوا على الموبايل اتنقلوا")} لحسابك") }; cloud.onMoveFailed = { say("اللي سجلته من غير حساب لسه على الموبايل، وهيتنقل لحسابك لما النت يتحسن.") } }
     init { cloud.onWriteRejected = { say(if (cloud.state.value.oldRules) "محتاج تنشر قواعد الحماية الجديدة الأول" else "السيرفر رفض آخر حفظ. جرّب تاني.") } }
 
     private fun say(text: String, undo: Entry? = null) = local.update { it.copy(notice = Notice(text, undo)) }
@@ -147,6 +150,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
 
     /** كل ما التطبيق يرجع للشاشة: اليوم ممكن اتغيّر، والتثبيت ممكن بقى مسموح، ونشوف التحديث كل كام ساعة */
     fun onForeground() {
+        cloud.retryMove()
         local.update { it.copy(now = LocalDateTime.now()) }
         waitingApk?.let { if (it.exists() && updater.canInstall()) install(it) }
         // أول فتح دايمًا، وبعد كده كل ساعة لو التطبيق فضل شغال
@@ -163,6 +167,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         }
     }
 
+    override fun skipSignIn() { local.update { it.copy(signInError = null) }; cloud.startGuest() }
     override fun signOut(context: Context) { viewModelScope.launch { cloud.signOut(context) } }
 
     override fun deleteAccount(activity: Context) {
@@ -170,7 +175,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         local.update { it.copy(deleting = true) }
         viewModelScope.launch {
             runCatching { cloud.deleteAccount(activity) }.fold(
-                { say("حسابك وبياناتك اتمسحوا") },
+                { say("بياناتك اتمسحت") },
                 { Log.e("Mashhood", "delete failed", it); say("المسح ما كملش. اتأكد من النت وجرّب تاني.") },
             )
             local.update { it.copy(deleting = false) }

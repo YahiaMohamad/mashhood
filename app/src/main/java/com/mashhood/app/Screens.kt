@@ -52,6 +52,7 @@ private fun Section(text: String) =
 @Composable
 private fun SyncBadge(c: CloudState) {
     val (t, col) = when {
+        c.guest -> "على الموبايل بس" to MaterialTheme.colorScheme.onSurfaceVariant
         c.pending > 0 -> "${ar(c.pending)} مستني النت" to Prayer.MAGHRIB.color()
         c.fromCache -> "من غير نت" to MaterialTheme.colorScheme.onSurfaceVariant
         else -> "كله مرفوع" to MaterialTheme.colorScheme.primary
@@ -335,7 +336,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
 
 // ---------- الإعدادات ----------
 @Composable
-fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, mushaf: MushafText?, modifier: Modifier) {
+fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, openPublisher: () -> Unit, mushaf: MushafText?, modifier: Modifier) {
     val st = ui.settings
     val ctx = LocalContext.current
     var confirm by remember { mutableStateOf<String?>(null) }
@@ -348,12 +349,15 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
             Panel {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(ui.account?.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                        Text(ui.account?.email.orEmpty(), color = dim, style = MaterialTheme.typography.bodyMedium)
+                        Text(if (ui.guest) "من غير حساب" else ui.account?.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
+                        Text(if (ui.guest) "لو دخلت، اللي سجلته هنا يتنقل لحسابك وتلاقيه على أي موبايل." else ui.account?.email.orEmpty(), color = dim, style = MaterialTheme.typography.bodyMedium)
                     }
                     SyncBadge(ui.cloud)
                 }
-                TextButton({ confirm = "out" }) { Text("اخرج من الحساب") }
+                if (ui.guest) {
+                    Button({ actions.signIn(ctx) }, Modifier.padding(top = 6.dp), enabled = !ui.signingIn) { Text(if (ui.signingIn) "بيدخل…" else "ادخل بحساب جوجل") }
+                    ui.signInError?.let { Text(it, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                } else TextButton({ confirm = "out" }) { Text("اخرج من الحساب") }
             }
         }
         item {
@@ -400,7 +404,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
         item {
             Panel {
                 Text("بياناتك", style = MaterialTheme.typography.titleMedium)
-                Text("كله بيترفع على حسابك لوحده. الملف نسخة زيادة عندك.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                Text(if (ui.guest) "محفوظة على الموبايل ده بس. صدّر نسخة كل فترة، أو ادخل بحسابك." else "كله بيترفع على حسابك لوحده. الملف نسخة زيادة عندك.", color = dim, style = MaterialTheme.typography.bodyMedium)
                 Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ picker.launch("*/*") }) { Text("استورد ملف") }
                     OutlinedButton({ actions.export(ctx) }) { Text("صدّر نسخة") }
@@ -419,13 +423,13 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
                         ctx.startActivity(android.content.Intent.createChooser(i, null))
                     }) { Text("ابعت التطبيق لحد") }
                 }
-                TextButton({ actions.showIntro() }) { Text("شوف شاشات التعريف") }
+                Row { TextButton({ actions.showIntro() }) { Text("شوف شاشات التعريف") }; TextButton(openPublisher) { Text("عن الناشر وتطبيقاتنا") } }
             }
         }
         if (ui.update != null) item { UpdateCard(ui.update, ui.updateProgress, actions) }
         item {
             TextButton({ confirm = "delete" }, enabled = !ui.deleting, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
-                Text(if (ui.deleting) "بيمسح…" else "امسح حسابي وكل بياناتي")
+                Text(if (ui.deleting) "بيمسح…" else if (ui.guest) "امسح كل بياناتي" else "امسح حسابي وكل بياناتي")
             }
         }
         item {
@@ -442,6 +446,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
             title = { Text(if (out) "تخرج من الحساب؟" else "تمسح كل حاجة؟") },
             text = {
                 Text(when {
+                    !out && ui.guest -> "السجل وقايمة الانتظار والمفضلة هيتمسحوا من على الموبايل، ومش هيرجعوا. لو عايز نسخة، صدّرها الأول."
                     !out -> "السجل وقايمة الانتظار والمفضلة هيتمسحوا من السيرفر نهائي، ومش هيرجعوا. لو عايز نسخة، صدّرها الأول."
                     ui.cloud.pending > 0 -> "فيه ${ar(ui.cloud.pending)} لسه ما اترفعوش. افتح النت واستنى «كله مرفوع» قبل ما تخرج."
                     else -> "بياناتك محفوظة على حسابك، وهترجع لما تدخل تاني."

@@ -77,7 +77,7 @@ fun MushafScreen(
                 DropdownMenu(menu, { menu = false }) {
                     Text("اعرض في المصحف", Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
                     for (s in Show.entries) if (s != Show.MISTAKES || ui.link.linked) DropdownMenuItem({ Text(s.label) }, { hidden = if (on(s)) hidden + s.name else hidden - s.name }, leadingIcon = { Checkbox(on(s), null) })
-                    if (!ui.link.linked) { val ctx = androidx.compose.ui.platform.LocalContext.current; DropdownMenuItem({ Text("اربط أخطائي من تثبيت") }, { menu = false; actions.linkTathbeet(ctx) }) }
+                    if (!ui.link.linked && !ui.guest) { val ctx = androidx.compose.ui.platform.LocalContext.current; DropdownMenuItem({ Text("اربط أخطائي من تثبيت") }, { menu = false; actions.linkTathbeet(ctx) }) }
                     if (ui.fonts < MushafText.PAGES) { HorizontalDivider(); DropdownMenuItem({ Text("نزّل المصحف كله") }, { menu = false; actions.downloadMushaf() }) }
                 }
             }

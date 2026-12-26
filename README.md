@@ -11,6 +11,8 @@
 - اختبارات التطبيق: `gradle :app:testDebugUnitTest`. ولصور الشاشات ضيف `-Proborazzi.test.record=true` وهتطلع في `app/build/shots`.
 - أي push على `main` بيختبر ويبني APK موقّع. والنشر للناس بيحصل بس لو رسالة الـ commit بدأت بـ `release:`، والكلام اللي بيظهر في التحديث من `release-notes.txt`.
 - الأسرار المطلوبة في الريبو: `KEYSTORE_BASE64` و`KEYSTORE_PASSWORD`.
+- من غير حساب («تخطّي»): البيانات في ملف على الموبايل (`LocalStore.kt`) بنفس صيغة Firestore، و`Cloud.kt` بينقلها للحساب بعد الدخول من غير ما يكتب فوق اللي عليه.
+- «عن الناشر» وتطبيقاتنا التانية في `Family.kt`، من الكتالوج المشترك (ريبو tathbeet، فولدر `catalog/`)، ونسخة احتياطية في `assets/catalog`. صور مشهود للكتالوج في `catalog/shots`، ومتولّدة من `UiTest` ببيانات عامة.
 - أخطاء المستخدم من «تثبيت الحفظ» في `Mistakes.kt`: قراءة بس من مشروع Firebase بتاعه (`app/tathbeet.properties`)، وبطلب المستخدم. محتاجة رقم عميل الويب بتاع مشهود في Safelist عند Google provider هناك.
 - المواعيد وسرعة القراءة في `Times.kt`: حساب فلكي من غير نت، ومتقارن في الاختبار بمكتبة adhan-js. وخطة رمضان في `Ramadan.kt` (الختمة والتوزيع) و`RamadanScreen.kt`.
 - المصحف في `Mushaf.kt` (النص والخطوط والتحديد) و`MushafPage.kt` (رسم الصفحة والأقواس) و`MushafScreen.kt`. التوزيع هو مصحف المدينة (QCF V1)، وخطوط الصفحات من مجمع الملك فهد بتنزل على الموبايل وقت الحاجة.

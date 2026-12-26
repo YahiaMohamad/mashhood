@@ -58,6 +58,7 @@ fun LinkPanel(ui: UiState, actions: Actions) {
         Text("أخطاؤك من «تثبيت الحفظ»", style = MaterialTheme.typography.titleMedium)
         Text(
             when {
+                ui.guest -> "لو بتسجّل أخطاءك في تطبيق «تثبيت»، تقدر تشوفها على المصحف هنا. محتاج تدخل بحساب جوجل الأول، من أول الإعدادات."
                 !l.linked -> "لو بتسجّل أخطاءك في تطبيق «تثبيت»، اربطه بنفس حساب جوجل وتظهر لك على المصحف وانت بتراجع. قراءة بس، ومفيش حاجة بتتغيّر هناك."
                 !l.loaded && l.error == null -> "بيجيب أخطاءك…"
                 l.list.isEmpty() && l.error == null -> "مربوط، ومفيش أخطاء قايمة على حسابك. لو عندك أخطاء هناك، افتح «تثبيت» مرة وانت داخل بحسابك."
@@ -66,7 +67,7 @@ fun LinkPanel(ui: UiState, actions: Actions) {
             }, color = dim, style = MaterialTheme.typography.bodyMedium,
         )
         l.error?.let { Text(it, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-        Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
+        if (!ui.guest) Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
             if (!l.linked) FilledTonalButton({ actions.linkTathbeet(ctx) }, enabled = !l.busy) { Text(if (l.busy) "بيربط…" else "اربط تثبيت") }
             else { if (l.error != null) FilledTonalButton({ actions.retryTathbeet() }) { Text("جرّب تاني") }; OutlinedButton({ actions.unlinkTathbeet() }) { Text("فك الربط") } }
         }

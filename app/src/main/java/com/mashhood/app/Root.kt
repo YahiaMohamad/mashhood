@@ -29,8 +29,8 @@ fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HO
     MashhoodTheme(ui.theme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
-                ui.intro -> IntroScreen(q, ui.account != null, { actions.closeIntro() }, mushaf = mushaf?.text)
-                ui.account == null -> SignInScreen(ui, actions)
+                ui.intro -> IntroScreen(q, ui.account != null || ui.guest, { actions.closeIntro() }, mushaf = mushaf?.text)
+                ui.account == null && !ui.guest -> SignInScreen(ui, actions)
                 ui.cloud.error != null -> ErrorScreen(ui, actions)
                 ui.cloud.entries == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
                 else -> CompositionLocalProvider(LocalMistakes provides remember(ui.link.list) { Mistakes(ui.link.list) }) { MainScreen(ui, q, actions, startTab, startEdit, mushaf) }
@@ -56,9 +56,11 @@ private fun SignInScreen(ui: UiState, actions: Actions) {
             if (ui.signingIn) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             else Text("ادخل بحساب جوجل", style = MaterialTheme.typography.titleMedium)
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(6.dp))
+        TextButton({ actions.skipSignIn() }, enabled = !ui.signingIn) { Text("تخطّي", style = MaterialTheme.typography.titleMedium) }
+        Spacer(Modifier.height(10.dp))
         Text(
-            "سجلك بيتحفظ على حسابك ومحدش غيرك يشوفه. النت مطلوب أول مرة بس.",
+            "لو دخلت، سجلك يتحفظ على حسابك وتلاقيه على أي موبايل، ومحدش غيرك يشوفه.\nولو تخطّيت، التطبيق كله هيشتغل، والبيانات تفضل على الموبايل ده بس. وتقدر تدخل في أي وقت من الإعدادات.",
             color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.Center,
         )
         ui.signInError?.let {
@@ -115,6 +117,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     var praying by remember { mutableStateOf<Entry?>(null) }
     var looking by remember { mutableStateOf<Entry?>(null) }
     fun toMushaf(e: Entry) { ms.open(e, q); praying = null; tab = Tab.MUSHAF }
+    var publisher by rememberSaveable { mutableStateOf(false) }
     var ramadan by rememberSaveable { mutableStateOf(false) }
     // يفضل مكانه لما الإمام يضيف مقطع ويرجع؛ ويفتح على الليلة
     val nights = remember(ui.today, ui.ramadan == null) { androidx.compose.foundation.lazy.LazyListState(ui.ramadan?.let { Ramadan(q, it, ui.settings.hijriShift).night(ui.today) }?.takeIf { it in 1..Ramadan.NIGHTS } ?: 0) }
@@ -136,6 +139,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
             onSave = { actions.saveMosque(it); mosque = null }, onDelete = { actions.deleteMosque(x); mosque = null })
         return
     }
+    if (publisher) { PublisherScreen { publisher = false }; return }
     if (ramadan) { RamadanScreen(ui, q, planner, actions, nights, onClose = { ramadan = false }, onAdd = { editing = it to true }, onEdit = { editing = it to false }, onPage = { ms.jump = it; ramadan = false; tab = Tab.MUSHAF }); return }
     praying?.let { PrayerView(it, q, mushaf?.text, { praying = null }) { toMushaf(it) }; return }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
@@ -172,7 +176,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
                 Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w)
                 Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
                 Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, ::toMushaf, w)
-                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, mushaf?.text, w)
+                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, { publisher = true }, mushaf?.text, w)
             }
         }
     }

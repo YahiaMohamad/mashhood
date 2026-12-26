@@ -121,7 +121,7 @@ fun IntroScreen(q: Quran, signedIn: Boolean, onDone: () -> Unit, startPage: Int 
     BackHandler(pager.currentPage > 0 || signedIn) { if (pager.currentPage > 0) go(pager.currentPage - 1) else onDone() }
     Column(Modifier.fillMaxSize().safeDrawingPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 12.dp), Arrangement.End) {
-            if (!last) TextButton(onDone) { Text("تخطّى") }
+            if (!last) TextButton(onDone) { Text("تخطّي") }
         }
         HorizontalPager(pager, Modifier.weight(1f)) { n ->
             val p = pages[n]

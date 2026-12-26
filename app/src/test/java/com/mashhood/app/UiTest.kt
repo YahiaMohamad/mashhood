@@ -43,8 +43,10 @@ class UiTest {
         override fun saveSettings(s: Settings) { settings += s }
         override fun closeIntro() { introClosed++ }
         override fun signIn(activity: Context) { signIns++ }
+        var skips = 0; override fun skipSignIn() { skips++ }
     }
     private val fake = Fake()
+    @org.junit.Before fun offline() { Family.online = false }
     @org.junit.Before fun zone() = java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("Africa/Cairo"))
 
     private fun x(id: String, p: Prayer, st: Status, d: String, s: Int, a: Int, b: Int, stop: Int = 0, r2: Int = 0, short: Int = 0, note: String = "", review: Boolean = false) =
@@ -331,5 +333,38 @@ class UiTest {
         val l = listOf(mk("a", 6, 2, 11, MistakeType.FORGOT_WORD), mk("b", 6, 5, 12, MistakeType.SUBSTITUTED_WORD, "قلت: يكذبون"))
         show(ui { copy(page = 128, fonts = 604, link = LinkState("a", loaded = true, list = l)) }, Tab.MUSHAF); shot("77-colors")
         rule.onNodeWithText("نسيان كلمة").assertExists(); rule.onNodeWithText("إبدال كلمة").assertExists(); rule.onNodeWithText("ترك الوقف اللازم").assertDoesNotExist()
+    }
+
+    // ---------- التخطّي وعن الناشر ----------
+    @Test fun skipSignIn() { show(UiState(theme = ThemeMode.LIGHT)); shot("80-signin"); rule.onNodeWithText("تخطّي").performScrollTo().performClick(); assertEquals(1, fake.skips) }
+
+    private fun guest(list: List<Entry> = demo) = UiState(cloud = CloudState(list, fromCache = false, guest = true), now = today.atTime(10, 0), theme = ThemeMode.LIGHT)
+    /** كل التابات شغالة من غير حساب */
+    @Test fun guestUsesEverything() {
+        show(guest()); shot("81-guest-home"); rule.onNodeWithText("على الموبايل بس").assertExists()
+        for (t in listOf("الكالندر", "المصحف", "قايمة الانتظار", "السجل")) { rule.onAllNodesWithText(t).onLast().performClick(); rule.waitForIdle() }
+        rule.onNodeWithContentDescription("سجّل قراءة").performClick(); rule.onNode(hasSetTextAction()).performTextInput("القيامه"); rule.onNodeWithText("القيامة").performClick(); rule.onNodeWithText("احفظ").performClick(); assertEquals(75, fake.saved.single().surah)
+    }
+    @Test fun guestSettings() {
+        show(guest(), Tab.SETTINGS); shot("82-guest-settings"); rule.onNodeWithText("ادخل بحساب جوجل").performClick(); assertEquals(1, fake.signIns)
+        rule.onNodeWithTag("settings").performScrollToNode(hasText("محتاج تدخل بحساب جوجل الأول", substring = true)); rule.onNodeWithText("اربط تثبيت").assertDoesNotExist(); rule.onNodeWithText("اخرج من الحساب").assertDoesNotExist()
+    }
+    @Test fun publisher() {
+        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("عن الناشر وتطبيقاتنا")); rule.waitForIdle(); rule.onNodeWithText("عن الناشر وتطبيقاتنا").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("تثبيت الحفظ").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(400); shot("83-publisher")
+        rule.onNodeWithText("ميقات").assertExists(); rule.onNodeWithText("رفيق الإمام").assertDoesNotExist(); rule.onNodeWithContentDescription("اقفل").performClick(); rule.onNodeWithTag("settings").assertExists()
+    }
+
+    // ---------- صور الكتالوج: بيانات عامة، مش بيانات حد ----------
+    private val show = listOf(
+        x("p1", Prayer.FAJR, Status.PLANNED, "2026-12-23", 50, 1, 45, 30), x("p2", Prayer.MAGHRIB, Status.PLANNED, "2026-12-23", 87, 1, 19, short = 112), x("p3", Prayer.ISHA, Status.PLANNED, "2026-12-23", 36, 1, 27, 17),
+        x("p4", Prayer.FAJR, Status.PLANNED, "2026-12-24", 55, 1, 78, 45), x("p5", Prayer.MAGHRIB, Status.PLANNED, "2026-12-24", 2, 284, 286, 285), x("p6", Prayer.FAJR, Status.BACKLOG, "", 12, 1, 20, 14), x("p7", Prayer.ISHA, Status.BACKLOG, "", 24, 35, 46, 40), x("p8", Prayer.MAGHRIB, Status.BACKLOG, "", 59, 18, 24, 21),
+    )
+    private fun showcase(more: UiState.() -> UiState = { this }) = ui(show) { copy(fonts = 604, account = Account("", "", ""), cloud = cloud.copy(mosques = listOf(timed.copy(prefs = timed.prefs.mapValues { it.value.copy(winter = PageRange(0.5f, 3.5f)) })), settings = paced)).more() }
+    @Test fun catalogHome() { show(showcase()); shot("90-catalog-home") }
+    @Test fun catalogCalendar() { show(showcase(), Tab.CALENDAR); rule.onNodeWithTag("week").performScrollToKey("2026-12-23"); shot("91-catalog-calendar") }
+    @Test fun catalogMushaf() {
+        show(showcase { copy(page = 548, cloud = cloud.copy(entries = emptyList())) }, Tab.MUSHAF); ayah("الحشر", 18).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.onNodeWithText("آخر السورة ٢٤").performScrollTo().performClick()
+        ayah("الحشر", 21).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); shot("92-catalog-mushaf")
     }
 }

@@ -25,8 +25,12 @@ import com.google.firebase.firestore.ListenerRegistration
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withTimeout
 
@@ -44,6 +48,8 @@ data class CloudState(
     /** القواعد المنشورة أقدم من التطبيق: السجل شغال، والمساجد والإعدادات لأ */
     val oldRules: Boolean = false,
     val error: CloudError? = null,
+    /** شغال من غير حساب، والبيانات على الموبايل بس */
+    val guest: Boolean = false,
 )
 
 enum class CloudError { DENIED, OTHER }
@@ -71,6 +77,50 @@ class Cloud(context: Context) {
 
     /** كتابة رفضها السيرفر بعد ما ظهرت على الشاشة */
     var onWriteRejected: () -> Unit = {}
+    /** بيانات الموبايل اتنقلت للحساب */
+    var onMoved: (Int) -> Unit = {}
+    var onMoveFailed: () -> Unit = {}
+
+    fun retryMove() { listeningTo?.let(::move) }
+
+    private val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
+    private val store = LocalStore(java.io.File(context.filesDir, "guest.json"))
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var moving = false
+    private var guest: Boolean
+        get() = prefs.getBoolean("guest", false)
+        set(v) = prefs.edit().putBoolean("guest", v).apply()
+
+    /** «تخطّي» في شاشة الدخول */
+    fun startGuest() { guest = true; listen(null) }
+
+    private fun local(f: (LocalStore.Data) -> LocalStore.Data) {
+        if (!_state.value.guest) return
+        store.update(f); _state.value = store.data.state()
+    }
+
+    /** ينقل بيانات الموبايل للحساب بعد الدخول. لو ما كملش، الملف بيفضل ويتجرب تاني في الفتحة الجاية. */
+    private fun move(uid: String) {
+        if (moving || store.data.empty) { if (store.data.empty) guest = false; return }
+        moving = true
+        scope.launch {
+            try {
+                withTimeout(60_000) {
+                    val has = entries(uid).get(Source.SERVER).await().documents.map { it.id }.toSet()
+                    val user = userDoc(uid).get(Source.SERVER).await().exists()
+                    val m = mosques(uid).get(Source.SERVER).await().documents.map { it.id }.toSet(); val p = plans(uid).get(Source.SERVER).await().documents.map { it.id }.toSet()
+                    if (auth.currentUser?.uid != uid) return@withTimeout
+                    val up = LocalStore.toUpload(store.data, has, user, m, p)
+                    val writes = up.entries.map { (id, e) -> entries(uid).document(id) to Codec.toMap(e) } + up.mosques.map { (id, x) -> mosques(uid).document(id) to Codec.toMap(x) } +
+                        up.plans.map { (id, x) -> plans(uid).document(id) to Codec.toMap(x) } + listOfNotNull(up.settings?.let { userDoc(uid) to Codec.toMap(it) })
+                    for (part in writes.chunked(400)) { val b = db.batch(); for ((d, x) in part) b.set(d, x, SetOptions.merge()); b.commit().await() }
+                    val n = store.data.entries.size
+                    store.clear(); guest = false
+                    if (n > 0) onMoved(n)
+                }
+            } catch (e: Exception) { Log.e(TAG, "move failed", e); onMoveFailed() } finally { moving = false }
+        }
+    }
 
     private var listeners = listOf<ListenerRegistration>()
     private var listeningTo: String? = null
@@ -81,6 +131,7 @@ class Cloud(context: Context) {
             _account.value = a
             if (a?.uid != listeningTo) listen(a?.uid)
         }
+        if (auth.currentUser == null && guest) listen(null)
     }
 
     private fun current(): Account? = auth.currentUser?.let {
@@ -100,7 +151,8 @@ class Cloud(context: Context) {
         listeners = emptyList()
         listeningTo = uid
         _state.value = CloudState()
-        if (uid == null) return
+        if (uid == null) { if (guest) _state.value = store.data.state(); return }
+        move(uid)
         listeners = listOf(
             entries(uid).addSnapshotListener(MetadataChanges.INCLUDE) { snap, e ->
                 if (listeningTo != uid) return@addSnapshotListener
@@ -144,12 +196,12 @@ class Cloud(context: Context) {
     private fun rejected(e: Exception) { Log.e(TAG, "write rejected", e); onWriteRejected() }
 
     fun save(e: Entry) {
-        val uid = listeningTo ?: return
+        val uid = listeningTo ?: return local { it.copy(entries = it.entries + (e.id to e)) }
         entries(uid).document(e.id).set(Codec.toMap(e)).addOnFailureListener(::rejected)
     }
 
     fun saveAll(list: List<Entry>) {
-        val uid = listeningTo ?: return
+        val uid = listeningTo ?: return local { it.copy(entries = it.entries + list.associateBy { e -> e.id }) }
         for (part in list.chunked(400)) {
             val b = db.batch()
             for (e in part) b.set(entries(uid).document(e.id), Codec.toMap(e))
@@ -158,27 +210,27 @@ class Cloud(context: Context) {
     }
 
     fun delete(id: String) {
-        val uid = listeningTo ?: return
+        val uid = listeningTo ?: return local { it.copy(entries = it.entries - id) }
         entries(uid).document(id).delete().addOnFailureListener(::rejected)
     }
 
     fun saveSettings(s: Settings) {
-        val uid = listeningTo ?: return
+        val uid = listeningTo ?: return local { it.copy(settings = s) }
         userDoc(uid).set(Codec.toMap(s), SetOptions.merge()).addOnFailureListener(::rejected)
     }
 
     fun saveMosque(m: Mosque) {
-        val uid = listeningTo ?: return
+        val uid = listeningTo ?: return local { it.copy(mosques = it.mosques + (m.id to m)) }
         mosques(uid).document(m.id).set(Codec.toMap(m)).addOnFailureListener(::rejected)
     }
 
     fun savePlan(p: RamadanPlan) {
-        val uid = listeningTo ?: return
+        val uid = listeningTo ?: return local { it.copy(plans = it.plans + (p.id to p)) }
         plans(uid).document(p.id).set(Codec.toMap(p)).addOnFailureListener(::rejected)
     }
 
     fun deleteMosque(id: String) {
-        val uid = listeningTo ?: return
+        val uid = listeningTo ?: return local { it.copy(mosques = it.mosques - id) }
         mosques(uid).document(id).delete().addOnFailureListener(::rejected)
     }
 
@@ -221,7 +273,7 @@ class Cloud(context: Context) {
 
     /** يمسح كل بيانات المستخدم من السيرفر ثم الحساب نفسه. محتاج نت، ويرمي استثناء لو لم يكتمل. */
     suspend fun deleteAccount(activity: Context) {
-        val user = auth.currentUser ?: return
+        val user = auth.currentUser ?: run { store.clear(); guest = false; listen(null); return }
         // نثبت الهوية أولًا حتى لا تُمسح البيانات ويفشل مسح الحساب
         val credential = googleCredential(activity)
         user.reauthenticate(credential).await()
