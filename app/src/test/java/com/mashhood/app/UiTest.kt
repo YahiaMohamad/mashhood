@@ -328,7 +328,9 @@ class UiTest {
 
     /** كل الأنواع السبعة على صفحة واحدة، للمراجعة بالعين */
     @Test fun allMistakeColors() {
-        val all = MistakeType.entries.mapIndexed { i, t -> mk("c$i", 51, 33 + i * 2, 1, t) }
-        show(ui { copy(page = 522, fonts = 604, link = LinkState("a", loaded = true, list = all)) }, Tab.MUSHAF); shot("77-colors"); for (t in MistakeType.entries) rule.onNodeWithText(t.label).assertExists()
+        // كل نوع في مكان يصح فيه: الوقف اللازم على علامته، ونسيان البداية على أول كلمة
+        val waqf = mk("w", 2, 26, 28, MistakeType.MISSED_WAQF); assertTrue('\u06D8' in waqf.text)
+        val all = listOf(waqf, mk("a", 2, 28, 1, MistakeType.FORGOT_AYAH_START), mk("b", 2, 25, 4, MistakeType.FORGOT_WORD), mk("c", 2, 25, 9, MistakeType.TASHKEEL), mk("d", 2, 27, 5, MistakeType.STUCK_MIDWAY), mk("e", 2, 29, 5, MistakeType.SUBSTITUTED_WORD), mk("f", 2, 29, 9, MistakeType.ADDED_WORD))
+        show(ui { copy(page = 5, fonts = 604, link = LinkState("a", loaded = true, list = all)) }, Tab.MUSHAF); shot("77-colors"); for (t in MistakeType.entries) rule.onNodeWithText(t.label).assertExists()
     }
 }
