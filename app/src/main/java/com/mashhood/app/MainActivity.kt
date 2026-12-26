@@ -29,7 +29,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) handle(intent)
         setContent {
             val ui by vm.ui.collectAsStateWithLifecycle()
-            MashhoodRoot(ui, vm.quran, vm)
+            val mushaf by vm.mushaf.collectAsStateWithLifecycle()
+            MashhoodRoot(ui, vm.quran, vm, mushaf = mushaf)
         }
     }
 

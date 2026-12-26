@@ -17,7 +17,7 @@ android {
         targetSdk = 36
         // رقم الإصدار = رقم تشغيل البناء على GitHub، فيعرف التطبيق أن هناك أحدث
         versionCode = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.2"
+        versionName = "0.3"
 
         val fb = Properties().apply { file("firebase.properties").inputStream().use { load(it) } }
         for ((field, key) in listOf(
@@ -58,6 +58,7 @@ android {
         all {
             it.systemProperty("robolectric.graphicsMode", "NATIVE")
             it.systemProperty("mashhood.import", System.getenv("MASHHOOD_IMPORT") ?: "")
+            it.systemProperty("mashhood.fonts", System.getenv("MASHHOOD_FONTS") ?: "")
             it.maxHeapSize = "2g"
         }
     }

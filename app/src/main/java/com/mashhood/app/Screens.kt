@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -70,6 +72,7 @@ fun EntryBody(e: Entry, q: Quran, modifier: Modifier = Modifier, showPrayer: Boo
                 if (!tags) return@buildList
                 if (e.complete) add(pagesText(e.totalLength(q)) to dim)
                 if (e.from == 0) add("حدد البداية" to MaterialTheme.colorScheme.primary) else if (e.to == 0) add("حدد النهاية" to MaterialTheme.colorScheme.primary)
+                e.sajdaText(q)?.let { add(it to dim) }
                 if (e.review) add("محتاج مراجعة حفظ" to MaterialTheme.colorScheme.error)
             }
             if (marks.isNotEmpty()) FlowRow(Modifier.padding(top = 5.dp), Arrangement.spacedBy(6.dp), Arrangement.spacedBy(4.dp)) {
@@ -81,13 +84,14 @@ fun EntryBody(e: Entry, q: Quran, modifier: Modifier = Modifier, showPrayer: Boo
 }
 
 @Composable
-private fun EntryMenu(e: Entry, actions: Actions, onEdit: () -> Unit, onDate: (() -> Unit)? = null, copy: ((Entry) -> Unit)? = null) {
+private fun EntryMenu(e: Entry, actions: Actions, onEdit: () -> Unit, onDate: (() -> Unit)? = null, copy: ((Entry) -> Unit)? = null, onMushaf: (() -> Unit)? = null) {
     var open by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     Box {
         IconButton({ open = true }) { Icon(Icons.Default.MoreVert, "خيارات") }
         DropdownMenu(open, { open = false }) {
             fun close(f: () -> Unit): () -> Unit = { open = false; f() }
+            onMushaf?.let { DropdownMenuItem({ Text("في المصحف") }, close(it), leadingIcon = { Icon(Icons.Default.Search, null) }) }
             DropdownMenuItem({ Text("عدّل") }, close(onEdit), leadingIcon = { Icon(Icons.Default.Edit, null) })
             onDate?.let { DropdownMenuItem({ Text("سكّنه في يوم") }, close(it), leadingIcon = { Icon(Icons.Default.DateRange, null) }) }
             copy?.let { DropdownMenuItem({ Text("ضيفه للباكلوج") }, close { it(e) }, leadingIcon = { Icon(Icons.Default.Add, null) }) }
@@ -110,14 +114,14 @@ fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> 
 
 // ---------- الرئيسية ----------
 @Composable
-fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, modifier: Modifier) {
+fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, modifier: Modifier) {
     val t = ui.today
     val planned = ui.entries.filter { it.status == Status.PLANNED && it.day != null }.sortedWith(compareBy({ it.date }, { it.prayer.ordinal }))
     val late = planned.filter { it.day!! < t }
     val next = planned.filter { it.day!! > t }
     val backlog = ui.entries.filter { it.status == Status.BACKLOG }
     LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header(Dates.full(t), Dates.hijriNow(ui.now, ui.settings.hijriShift)) { SyncBadge(ui.cloud) } }
+        item { Header(Dates.full(t), Dates.hijriNow(ui.now, ui.settings.hijriShift)) { SyncBadge(ui.cloud); IconButton(openSettings) { Icon(Icons.Default.Settings, "الإعدادات") } } }
         ui.update?.let { r -> item { UpdateCard(r, ui.updateProgress, actions) } }
         if (late.isNotEmpty()) {
             item { Section("اتصلت ولا لأ؟") }
@@ -135,7 +139,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
         for (p in Prayer.daily) {
             val list = ui.entries.filter { it.prayer == p && it.day == t && (it.status == Status.DONE || it.status == Status.PLANNED) }
             if (list.isEmpty() && planner.slots(t, p).isEmpty()) continue
-            item(p.id) { PrayerPanel(p, list, ui, q, actions, add, edit) }
+            item(p.id) { PrayerPanel(p, list, ui, q, actions, add, edit, pray, onMushaf) }
         }
         if (next.isEmpty()) item {
             Panel(onClick = openCalendar) {
@@ -165,7 +169,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
 }
 
 @Composable
-private fun PrayerPanel(p: Prayer, list: List<Entry>, ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit) {
+private fun PrayerPanel(p: Prayer, list: List<Entry>, ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit) {
     val last = ui.entries.filter { it.prayer == p && it.status == Status.DONE && it.day != null && it.day!! < ui.today }.maxByOrNull { it.date }
     Panel {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -175,10 +179,11 @@ private fun PrayerPanel(p: Prayer, list: List<Entry>, ui: UiState, q: Quran, act
         for (e in list) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 EntryBody(e, q, Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable { edit(e) }.padding(vertical = 4.dp))
-                EntryMenu(e, actions, { edit(e) })
+                EntryMenu(e, actions, { edit(e) }, onMushaf = { onMushaf(e) })
             }
-            if (e.status == Status.PLANNED) Button({ actions.save(e.copy(status = Status.DONE), "اتسجّلت") }, Modifier.fillMaxWidth().padding(top = 6.dp)) {
-                Icon(Icons.Default.Check, null); Spacer(Modifier.width(6.dp)); Text("صليت بيها")
+            if (e.status == Status.PLANNED) Row(Modifier.fillMaxWidth().padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
+                Button({ actions.save(e.copy(status = Status.DONE), "اتسجّلت") }, Modifier.weight(1f)) { Icon(Icons.Default.Check, null); Spacer(Modifier.width(6.dp)); Text("صليت بيها") }
+                if (e.from > 0) OutlinedButton({ pray(e) }) { Text("وضع الصلاة") }
             }
         }
         if (list.isEmpty()) Text(
@@ -211,7 +216,7 @@ private fun <T> Chips(options: List<Pair<T, String>>, selected: T, onSelect: (T)
 }
 
 @Composable
-fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (Entry) -> Unit, modifier: Modifier) {
+fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (Entry) -> Unit, onMushaf: (Entry) -> Unit, modifier: Modifier) {
     var filter by rememberSaveable { mutableStateOf<Prayer?>(null) }
     val done = ui.entries.filter { it.status == Status.DONE && it.day != null }
     val list = done.filter { filter == null || it.prayer == filter }.sortedWith(compareByDescending<Entry> { it.date }.thenByDescending { it.prayer.ordinal }.thenByDescending { it.createdAt })
@@ -234,7 +239,7 @@ fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (
                         if (planner.mosques.size > 1) Text(planner.mosqueOf(e).name, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
                         EntryBody(e, q, showPrayer = filter == null)
                     }
-                    EntryMenu(e, actions, { edit(e) }, copy = { toBacklog(it, actions) })
+                    EntryMenu(e, actions, { edit(e) }, copy = { toBacklog(it, actions) }, onMushaf = { onMushaf(e) })
                 }
             }
         }
@@ -251,24 +256,43 @@ private fun Empty(text: String) = Text(text, Modifier.fillMaxWidth().padding(ver
 
 // ---------- الباكلوج ----------
 @Composable
-fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, modifier: Modifier) {
+fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, onMushaf: (Entry) -> Unit, modifier: Modifier) {
     var filter by rememberSaveable { mutableStateOf("all") }
+    val state = rememberLazyListState(); val scope = rememberCoroutineScope()
     var dating by remember { mutableStateOf<Entry?>(null) }
     val back = ui.entries.filter { it.status == Status.BACKLOG }
     val saved = ui.entries.filter { it.status == Status.SAVED }
-    val list = (when (filter) { "all" -> back; "saved" -> saved; else -> back.filter { it.prayer.id == filter || it.prayer == Prayer.ANY } }).sortedBy { it.createdAt }
-    LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header("الباكلوج", "اللي ناوي تصلي بيه، ولسه من غير يوم") }
+    val list = (when (filter) { "all" -> back; "saved" -> saved; else -> back.filter { it.prayer.id == filter || it.prayer == Prayer.ANY } }).inMushafOrder(q)
+    // الأجزاء بترتيب المصحف، على حسب أول آية في الركعة الأولى
+    val groups = list.groupBy { q.juz(it.surah, it.startAyah(q)) }.toList()
+    val rowOf = HashMap<Int, Int>().apply { var i = if (groups.size > 1) 3 else 2; for ((j, l) in groups) { put(j, i); i += l.size + 1 } }
+    LazyColumn(modifier, state, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item { Header("الباكلوج", "اللي ناوي تصلي بيه، بترتيب المصحف") }
         item {
             Chips(listOf("all" to "الكل ${ar(back.size)}") + Prayer.daily.map { p -> p.id to "${p.label} ${ar(back.count { it.prayer == p || it.prayer == Prayer.ANY })}" } + ("saved" to "المفضلة ${ar(saved.size)}"), filter) { filter = it }
         }
         if (list.isEmpty()) item { Empty(if (filter == "saved") "المفضلة فاضية. من شاشة التعديل اختار «مفضلة»." else "مفيش حاجة هنا. ضيف مقطع ناوي تصلي بيه.") }
-        items(list, { it.id }) { e ->
+        if (groups.size > 1) item {
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+                Text("الجزء", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                for ((j, _) in groups) Box(
+                    Modifier.size(38.dp).clip(androidx.compose.foundation.shape.CircleShape).background(MaterialTheme.colorScheme.primaryContainer).clickable { scope.launch { state.animateScrollToItem(rowOf.getValue(j)) } }, Alignment.Center,
+                ) { Text(ar(j), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelLarge) }
+            }
+        }
+        for ((j, part) in groups) {
+        item("juz$j") {
+            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("الجزء ${ar(j)}", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.titleSmall)
+                Spacer(Modifier.width(8.dp)); HorizontalDivider(Modifier.weight(1f), color = MaterialTheme.colorScheme.outlineVariant)
+            }
+        }
+        items(part, { it.id }) { e ->
             Panel(onClick = { edit(e) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EntryBody(e, q, Modifier.weight(1f), showPrayer = filter == "all" || filter == "saved")
-                    if (e.status == Status.SAVED) EntryMenu(e, actions, { edit(e) }, copy = { toBacklog(it, actions) })
-                    else EntryMenu(e, actions, { edit(e) }, onDate = { dating = e })
+                    if (e.status == Status.SAVED) EntryMenu(e, actions, { edit(e) }, copy = { toBacklog(it, actions) }, onMushaf = { onMushaf(e) })
+                    else EntryMenu(e, actions, { edit(e) }, onDate = { dating = e }, onMushaf = { onMushaf(e) })
                 }
                 if (e.status == Status.BACKLOG) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ dating = e }) { Text("سكّنه في يوم") }
@@ -278,6 +302,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
                     }) { Text("صليت بيه النهارده") }
                 }
             }
+        }
         }
     }
     dating?.let { e ->

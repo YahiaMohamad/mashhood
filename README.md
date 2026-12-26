@@ -1,6 +1,6 @@
 # مشهود
 
-رفيق الإمام في اختيار الآيات: سجل للي اتصلّى بيه في الفجر والمغرب والعشاء، وباكلوج للي ناوي تصلي بيه، ومكان الوقفة بين الركعتين.
+رفيق الإمام في اختيار الآيات: سجل للي اتصلّى بيه في الفجر والمغرب والعشاء، وباكلوج للي ناوي تصلي بيه، ومكان الوقفة بين الركعتين، ومصحف المدينة تحدد منه المقطع بالدوس.
 
 **نزّل آخر إصدار:** [mashhood.apk](https://github.com/YahiaMohamad/mashhood/releases/latest/download/mashhood.apk)، وبعد كده بيتحدّث من جوه التطبيق.
 
@@ -11,5 +11,7 @@
 - اختبارات التطبيق: `gradle :app:testDebugUnitTest`. ولصور الشاشات ضيف `-Proborazzi.test.record=true` وهتطلع في `app/build/shots`.
 - أي push على `main` بيختبر ويبني APK موقّع. والنشر للناس بيحصل بس لو رسالة الـ commit بدأت بـ `release:`، والكلام اللي بيظهر في التحديث من `release-notes.txt`.
 - الأسرار المطلوبة في الريبو: `KEYSTORE_BASE64` و`KEYSTORE_PASSWORD`.
-- `quran_meta.txt` فيه أطوال الآيات وحدود الأرباع والركوعات بس، ومتولّد من `tools/gen_quran_meta.mjs` من حزمتي [quran-qcf4](https://www.npmjs.com/package/quran-qcf4) و[quran-meta](https://www.npmjs.com/package/quran-meta) (رخصة MIT).
-- الخط IBM Plex Sans Arabic (رخصة OFL).
+- المصحف في `Mushaf.kt` (النص والخطوط والتحديد) و`MushafPage.kt` (رسم الصفحة والأقواس) و`MushafScreen.kt`. التوزيع هو مصحف المدينة (QCF V1)، وخطوط الصفحات من مجمع الملك فهد بتنزل على الموبايل وقت الحاجة.
+- `mushaf.txt` و`quran_meta.txt` متولّدين من [Quran.com API](https://api-docs.quran.foundation) بـ `tools/get_mushaf_pages.py` وبعده `tools/gen_mushaf.py`. النص من المصدر زي ما هو، وممنوع يتعدّل باليد.
+- لصور الشاشات بخط المصحف الأصلي: حط خطوط الصفحات (`p1.ttf`…) في مجلد، ومرّر مساره في `MASHHOOD_FONTS`.
+- خط الواجهة IBM Plex Sans Arabic (رخصة OFL)، وخط حفص من مجمع الملك فهد لطباعة المصحف الشريف.

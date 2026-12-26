@@ -22,6 +22,11 @@ class UiTest {
     private val q = Quran(File("src/main/assets/quran_meta.txt").readText())
     private val today = LocalDate.of(2026, 12, 23)
 
+    // خطوط الصفحات بتتحط من برّه (MASHHOOD_FONTS) عشان الصور؛ ومن غيرها الاختبار يمشي بخط حفص
+    private val source by lazy {
+        MushafSource(MushafText(File("src/main/assets/mushaf.txt").readLines(), q)) { p -> File(System.getProperty("mashhood.fonts").orEmpty(), "p$p.ttf").takeIf { it.exists() }?.let { android.graphics.Typeface.createFromFile(it) } }
+    }
+
     private class Fake : Actions {
         val saved = ArrayList<Entry>(); val deleted = ArrayList<Entry>(); var imported = 0; var signIns = 0
         override fun save(e: Entry, message: String?) { saved += e }
@@ -52,7 +57,7 @@ class UiTest {
         account = Account("u", "إمام المسجد", "imam@example.com"), cloud = CloudState(list, fromCache = false), now = today.atTime(10, 0), theme = theme, version = "0.1 (1)",
     ).more()
 
-    private fun show(s: UiState, tab: Tab = Tab.HOME, edit: Entry? = null) = rule.setContent { MashhoodRoot(s, q, fake, tab, edit) }
+    private fun show(s: UiState, tab: Tab = Tab.HOME, edit: Entry? = null) = rule.setContent { MashhoodRoot(s, q, fake, tab, edit, source) }
     private fun shot(name: String) { rule.waitForIdle(); rule.onAllNodes(isRoot()).onFirst().captureRoboImage("build/shots/$name.png") }
 
     @Test fun signIn() {
@@ -131,7 +136,7 @@ class UiTest {
         slot("2026-12-24", Prayer.MAGHRIB).performClick(); rule.waitForIdle()
         rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/23-slot-sheet.png")
         // المناسب للمغرب يطلع الأول: الأنعام 59-65
-        rule.onNode(hasText("الأنعام من ٥٩ لـ ٦٥") and hasAnyAncestor(hasTestTag("slotSheet")), true).performClick()
+        rule.onNodeWithText("الأنسب الأول").performClick(); rule.onNode(hasText("الأنعام من ٥٩ لـ ٦٥") and hasAnyAncestor(hasTestTag("slotSheet")), true).performClick()
         fake.saved.single().run { assertEquals("j", id); assertEquals("2026-12-24", date); assertEquals(Prayer.MAGHRIB, prayer); assertEquals(Status.PLANNED, status) }
     }
 
@@ -188,4 +193,46 @@ class UiTest {
         rule.onNode(hasText("حدّث دلوقتي") and hasAnyAncestor(isDialog())).performClick(); rule.onNodeWithText("بعدين").performClick(); assertEquals(1 to 1, fake.updates to fake.laters)
     }
     @Test fun updateDialogBeforeSignIn() { show(UiState(theme = ThemeMode.LIGHT, update = rel, updateAsk = true, updateProgress = 0.4f)); rule.onNodeWithText("بينزل ٤٠٪").assertExists(); rule.onNodeWithText("بعدين").assertDoesNotExist() }
+
+    // ---------- المصحف ----------
+    private fun ayah(s: String, a: Int) = rule.onAllNodesWithContentDescription("$s آية ${ar(a)}").onFirst()
+
+    @Test fun mushafSelect() {
+        show(ui { copy(page = 522, fonts = 20) }, Tab.MUSHAF); shot("40-mushaf")
+        // الذاريات 47-60 بوقفة 55 وإعادتها، كلها بالدوس
+        ayah("الذاريات", 47).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); shot("41-first")
+        rule.onNodeWithText("دوس على آخر آية، حتى لو في صفحة تانية").assertExists()
+        rule.onNodeWithText("آخر السورة ٦٠").performScrollTo().performClick()
+        ayah("الذاريات", 51).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); shot("42-stop")
+        rule.onNodeWithText("للباكلوج").performClick()
+        fake.saved.single().run { assertEquals(listOf(51, 47, 60, 51), listOf(surah, from, to, stop)); assertEquals(Status.BACKLOG, status) }
+    }
+
+    @Test fun mushafMarks() { show(ui { copy(page = 134, fonts = 604) }, Tab.MUSHAF); shot("43-marks") }
+    @Test fun mushafDark() { show(ui(theme = ThemeMode.DARK) { copy(page = 577, fonts = 604) }, Tab.MUSHAF); shot("44-mushaf-dark") }
+    @Test fun mushafOpening() { show(ui { copy(page = 1, fonts = 604) }, Tab.MUSHAF); shot("45-fatiha") }
+    @Test fun mushafLast() { show(ui { copy(page = 604, fonts = 604) }, Tab.MUSHAF); shot("46-last") }
+    @Test fun mushafNoFont() { show(ui { copy(page = 283, fonts = 3, fontsLoading = true) }, Tab.MUSHAF); shot("47-nofont") }
+
+    @Test fun mushafIndex() {
+        show(ui { copy(fonts = 604) }, Tab.MUSHAF); rule.onNodeWithContentDescription("الفهرس").performClick(); rule.onNode(hasSetTextAction()).performTextInput("القيامه")
+        rule.onNodeWithText("٧٥. القيامة").performClick(); rule.waitForIdle(); rule.onNodeWithText("صفحة ٥٧٧", substring = true).assertExists()
+    }
+
+    @Test fun editorToMushafAndBack() {
+        show(ui { copy(fonts = 604) }, edit = Entry(prayer = Prayer.FAJR, surah = 75, from = 1, to = 40, date = "2026-12-23", status = Status.DONE))
+        rule.onNodeWithText("حدد من المصحف").performScrollTo().performClick(); rule.waitForIdle()
+        ayah("القيامة", 25).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        rule.onNodeWithText("التانية من ٢٦").performScrollTo().performClick(); ayah("القيامة", 22).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); shot("48-qiyamah")
+        rule.onNodeWithText("سجّله أو سكّنه").performClick(); rule.onNodeWithText("احفظ").performClick()
+        fake.saved.single().run { assertEquals(25, stop); assertEquals(22, r2From); assertEquals("2026-12-23", date); assertEquals(Prayer.FAJR, prayer) }
+    }
+
+    @Test fun prayerView() { show(ui { copy(fonts = 604) }); rule.onNodeWithText("وضع الصلاة").performScrollTo().performClick(); shot("49-prayer"); rule.onNodeWithText("افتحه في المصحف").performClick(); rule.onNodeWithTag("panel").assertExists() }
+
+    @Test fun backlogInMushafOrder() {
+        show(ui(), Tab.BACKLOG)
+        val y = listOf("آل عمران من ١٣٨ لـ ١٦٣", "الأنعام من ٥٩ لـ ٦٥").map { rule.onNodeWithText(it).fetchSemanticsNode().positionInRoot.y }
+        assertTrue(y[0] < y[1]); rule.onNodeWithText("الجزء ٤").assertExists()
+    }
 }

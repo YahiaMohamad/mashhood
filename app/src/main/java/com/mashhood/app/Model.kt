@@ -85,6 +85,18 @@ fun Entry.rakahLine(q: Quran): String? = when {
 
 private fun Entry.repeatText() = if (repeated > 0) "، والتانية من ${ar(secondStart)}" else ""
 
+/** أول آية في الركعة الأولى؛ ولو «خواتيم» من غير بداية نقدّرها بآخر ركوع */
+fun Entry.startAyah(q: Quran): Int = if (from > 0) from else if (to > 0) q.lastRukuStart(surah) else 1
+
+/** ترتيب المصحف على حسب الركعة الأولى: السورة، ثم الآية */
+fun List<Entry>.inMushafOrder(q: Quran): List<Entry> = sortedWith(compareBy({ it.surah }, { it.startAyah(q) }, { it.to }, { it.createdAt }))
+
+/** سجدات التلاوة في الركعتين */
+fun Entry.sajdaText(q: Quran): String? {
+    val l = (if (complete) q.sajdas(surah, from, to).map { surah to it } else emptyList()) + if (short > 0) q.sajdas(short, 1, q.surah(short).count).map { short to it } else emptyList()
+    return if (l.isEmpty()) null else "سجدة تلاوة في " + l.joinToString(" و") { (s, a) -> if (short > 0) "${q.surah(s).name} ${ar(a)}" else "آية ${ar(a)}" }
+}
+
 fun Entry.firstLength(q: Quran): Float = when {
     !complete -> 0f
     short > 0 || stop == 0 -> q.length(surah, from, to)

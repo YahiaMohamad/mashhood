@@ -19,13 +19,13 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 
-enum class Tab(val label: String, val icon: ImageVector) {
-    HOME("الرئيسية", Icons.Default.Home), CALENDAR("الكالندر", Icons.Default.DateRange), LOG("السجل", Icons.Default.CheckCircle),
-    BACKLOG("الباكلوج", Icons.AutoMirrored.Filled.List), SETTINGS("الإعدادات", Icons.Default.Settings),
+enum class Tab(val label: String, val icon: ImageVector?) {
+    HOME("الرئيسية", Icons.Default.Home), CALENDAR("الكالندر", Icons.Default.DateRange), MUSHAF("المصحف", null),
+    BACKLOG("الباكلوج", Icons.AutoMirrored.Filled.List), LOG("السجل", Icons.Default.CheckCircle), SETTINGS("الإعدادات", Icons.Default.Settings),
 }
 
 @Composable
-fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HOME, startEdit: Entry? = null) {
+fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HOME, startEdit: Entry? = null, mushaf: MushafSource? = null) {
     MashhoodTheme(ui.theme) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             when {
@@ -33,7 +33,7 @@ fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HO
                 ui.account == null -> SignInScreen(ui, actions)
                 ui.cloud.error != null -> ErrorScreen(ui, actions)
                 ui.cloud.entries == null -> Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
-                else -> MainScreen(ui, q, actions, startTab, startEdit)
+                else -> MainScreen(ui, q, actions, startTab, startEdit, mushaf)
             }
             if (ui.updateAsk && !ui.intro) ui.update?.let { UpdateDialog(it, ui.updateProgress, actions) }
         }
@@ -107,10 +107,14 @@ private fun ErrorScreen(ui: UiState, actions: Actions) {
 }
 
 @Composable
-private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, startEdit: Entry?) {
+private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, startEdit: Entry?, mushaf: MushafSource?) {
     var tab by rememberSaveable { mutableStateOf(startTab) }
     // المقطع المفتوح للتعديل، مع هل هو جديد
     var editing by remember { mutableStateOf(startEdit?.let { it to true }) }
+    val ms = remember { MushafState(ui.page) }
+    var praying by remember { mutableStateOf<Entry?>(null) }
+    var looking by remember { mutableStateOf<Entry?>(null) }
+    fun toMushaf(e: Entry) { ms.open(e, q); praying = null; tab = Tab.MUSHAF }
     var mosque by remember { mutableStateOf<Pair<Mosque, Boolean>?>(null) }
     val planner = remember(ui.cloud.entries, ui.cloud.mosques, ui.settings) { Planner(q, ui.entries, ui.cloud.mosques, ui.settings) }
     val snack = remember { SnackbarHostState() }
@@ -121,7 +125,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         }
     }
     editing?.let { (e, isNew) ->
-        EditorScreen(e, isNew, ui, q, planner, onClose = { editing = null }, onSave = { actions.save(it, savedText(it, ui)); editing = null })
+        EditorScreen(e, isNew, ui, q, planner, onMushaf = { x -> ms.open(x, q); ms.sel = ms.sel?.copy(isNew = isNew); editing = null; tab = Tab.MUSHAF }, onClose = { editing = null }, onSave = { actions.save(it, savedText(it, ui)); if (ms.sel?.entry?.id == it.id) ms.sel = null; editing = null })
         return
     }
     mosque?.let { (x, isNew) ->
@@ -129,6 +133,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
             onSave = { actions.saveMosque(it); mosque = null }, onDelete = { actions.deleteMosque(x); mosque = null })
         return
     }
+    praying?.let { PrayerView(it, q, mushaf?.text, { praying = null }) { toMushaf(it) }; return }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
     val add: (Entry) -> Unit = { editing = it to true }
     val edit: (Entry) -> Unit = { editing = it to false }
@@ -151,20 +156,26 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                for (t in Tab.entries) NavigationBarItem(tab == t, { tab = t }, { Icon(t.icon, null) }, label = { Text(t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) })
+                for (t in Tab.entries) if (t != Tab.SETTINGS) NavigationBarItem(tab == t, { tab = t }, { t.icon?.let { Icon(it, null) } ?: Icon(painterResource(R.drawable.ic_book), null) }, label = { Text(t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) })
             }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), Alignment.TopCenter) {
             val w = Modifier.widthIn(max = 640.dp).fillMaxSize()
             when (tab) {
-                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, w)
-                Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, w)
-                Tab.LOG -> LogScreen(ui, q, planner, actions, edit, w)
-                Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, w)
+                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { tab = Tab.SETTINGS }, { praying = it }, ::toMushaf, w)
+                Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, ::toMushaf, { praying = it }, w)
+                Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w)
+                Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
+                Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, ::toMushaf, w)
                 Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, w)
             }
         }
+    }
+    looking?.let { x ->
+        val e = ui.entries.firstOrNull { it.id == x.id }
+        if (e == null) looking = null
+        else EntrySheet(e, Planner.Slot(e.day ?: ui.today, if (e.prayer == Prayer.ANY) Prayer.FAJR else e.prayer, planner.mosqueOf(e)), ui, q, planner, actions, onDismiss = { looking = null }, onEdit = { looking = null; edit(e) }, onMushaf = { looking = null; toMushaf(e) }, onPray = { looking = null; praying = e })
     }
     ui.importing?.let { list ->
         val old = ui.entries.map { it.id }.toSet(); val again = list.count { it.id in old }

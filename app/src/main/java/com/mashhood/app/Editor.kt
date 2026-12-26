@@ -23,7 +23,7 @@ import androidx.compose.ui.unit.dp
 /** surah = 0 في المقطع الجديد معناه إن السورة لسه ما اتختارتش، فنفتح القايمة على طول */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: Planner, onClose: () -> Unit, onSave: (Entry) -> Unit) {
+fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: Planner, onMushaf: (Entry) -> Unit, onClose: () -> Unit, onSave: (Entry) -> Unit) {
     var e by remember { mutableStateOf(start) }
     var picking by remember { mutableStateOf(if (start.surah == 0) 1 else 0) }   // 1: السورة، 2: سورة الركعة التانية
     var calendar by remember { mutableStateOf(false) }
@@ -98,6 +98,7 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: P
                     NumberField("من آية", e.from, Modifier.weight(1f)) { e = e.copy(from = it); rukuHint = false }
                     NumberField("لآية", e.to, Modifier.weight(1f)) { e = e.copy(to = it); rukuHint = false }
                 }
+                FilledTonalButton({ onMushaf(if (e.problem(q) == null) e else e.copy(stop = 0, r2From = 0)) }, Modifier.fillMaxWidth().padding(top = 8.dp)) { Text("حدد من المصحف") }
                 if (rukuHint) Text("الحدود دي اقتراح من الركوعات. عدّلها زي ما تحب.", Modifier.padding(top = 6.dp), color = dim, style = MaterialTheme.typography.bodySmall)
                 if (!e.complete && problem == null) Text("تقدر تسيب خانة فاضية وتحددها بعدين.", Modifier.padding(top = 6.dp), color = dim, style = MaterialTheme.typography.bodySmall)
             }

@@ -1,0 +1,244 @@
+package com.mashhood.app
+
+import android.graphics.Typeface
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** اللي الشاشات محتاجاه من المصحف. face يرجع null لو خط الصفحة مش متاح دلوقتي. */
+class MushafSource(val text: MushafText, val face: suspend (Int) -> Typeface?)
+
+/** حالة المصحف بتفضل وانت بتتنقل بين التابات */
+class MushafState(page: Int) {
+    var page by mutableIntStateOf(page)
+    /** انتقال مطلوب لصفحة */
+    var jump by mutableStateOf<Int?>(null)
+    var sel by mutableStateOf<Selection?>(null)
+    fun open(e: Entry, q: Quran) {
+        sel = Selection(e, when { e.from == 0 -> Pick.FROM; e.to == 0 -> Pick.TO; e.short > 0 -> Pick.TO; else -> Pick.STOP }, false)
+        jump = q.page(e.surah, e.startAyah(q))
+    }
+}
+
+private enum class Show(val label: String) { BACKLOG("الباكلوج"), PLANNED("المتسكّن"), DONE("اتصلى"), SAVED("المفضلة"), BOUNDS("الأرباع والركوعات") }
+
+@Composable
+fun MushafScreen(
+    ui: UiState, q: Quran, src: MushafSource?, st: MushafState, planner: Planner, actions: Actions,
+    onContinue: (Entry, Boolean) -> Unit, onEntry: (Entry) -> Unit, modifier: Modifier,
+) {
+    if (src == null) { Box(modifier, Alignment.Center) { CircularProgressIndicator() }; return }
+    val pager = rememberPagerState(st.page - 1) { MushafText.PAGES }
+    var index by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }
+    var hidden by rememberSaveable { mutableStateOf(listOf<String>()) }
+    fun on(s: Show) = s.name !in hidden
+    LaunchedEffect(pager.currentPage) { st.page = pager.currentPage + 1; actions.setPage(st.page) }
+    LaunchedEffect(st.jump) { st.jump?.let { pager.scrollToPage(it - 1); st.jump = null } }
+
+    val colors = Prayer.entries.associateWith { it.color() }
+    val marks = remember(ui.entries, hidden, colors) {
+        marksOf(ui.entries.filter { on(when (it.status) { Status.BACKLOG -> Show.BACKLOG; Status.PLANNED -> Show.PLANNED; Status.DONE -> Show.DONE; Status.SAVED -> Show.SAVED }) }, { colors.getValue(it.prayer) }, q)
+    }
+    val first = remember(st.page) { src.text.page(st.page).words.first() }
+
+    Column(modifier) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable { index = true }.padding(vertical = 4.dp)) {
+                Text("سورة ${q.surah(first.surah).name}", style = MaterialTheme.typography.titleMedium)
+                val r = q.rub(first.surah, first.ayah) - 1
+                Text("صفحة ${ar(st.page)}، جزء ${ar(q.juz(first.surah, first.ayah))}، حزب ${ar(r / 4 + 1)}${listOf("", "، الربع التاني", "، الربع التالت", "، الربع الرابع")[r % 4]}",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+            }
+            IconButton({ index = true }) { Icon(Icons.Default.Search, "الفهرس") }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.Menu, "العلامات") }
+                DropdownMenu(menu, { menu = false }) {
+                    Text("اعرض في المصحف", Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                    for (s in Show.entries) DropdownMenuItem({ Text(s.label) }, { hidden = if (on(s)) hidden + s.name else hidden - s.name }, leadingIcon = { Checkbox(on(s), null) })
+                    if (ui.fonts < MushafText.PAGES) { HorizontalDivider(); DropdownMenuItem({ Text("نزّل المصحف كله") }, { menu = false; actions.downloadMushaf() }) }
+                }
+            }
+        }
+        if (st.sel == null) DownloadStrip(ui, actions)
+        HorizontalPager(pager, Modifier.weight(1f).testTag("mushaf"), beyondViewportPageCount = 1, key = { it }) { i ->
+            val p = i + 1
+            var face by remember { mutableStateOf<Typeface?>(null) }; var ready by remember { mutableStateOf(false) }
+            LaunchedEffect(p, ui.online, ui.fontsLoading) { if (face == null) { face = src.face(p); ready = true } }
+            // النت بطيء: النص يظهر بخط حفص، ولما خط الصفحة يوصل يتبدّل مكانه
+            LaunchedEffect(p) { kotlinx.coroutines.delay(1200); ready = true }
+            Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+                if (!ready) CircularProgressIndicator(Modifier.align(Alignment.Center))
+                else MushafPageView(p, src.text, q, face, marks, st.sel, MaterialTheme.colorScheme.primary, on(Show.BOUNDS),
+                    onAyah = { s, a -> st.sel = tapAyah(st.sel, s, a) },
+                    onMark = onEntry,
+                    onBound = { s, a, b -> st.sel = Selection((st.sel?.entry ?: Entry(prayer = Prayer.ANY)).copy(surah = s, from = a, to = b, stop = 0, r2From = 0), Pick.STOP, st.sel?.isNew ?: true) },
+                    modifier = Modifier.widthIn(max = 620.dp).fillMaxSize())
+            }
+        }
+        val sel = st.sel
+        if (sel == null) Text("دوس على أول آية في المقطع", Modifier.fillMaxWidth().padding(vertical = 5.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        else SelectionPanel(sel, q, planner, { st.sel = it }, { p -> st.jump = p }, onSave = { e ->
+            actions.save(e, if (sel.isNew) "اتحفظ في الباكلوج" else "اتحفظ"); st.sel = null
+        }, onContinue = { onContinue(sel.entry, sel.isNew) })
+    }
+    if (index) MushafIndex(q, { index = false }) { st.jump = it; index = false }
+}
+
+@Composable
+private fun DownloadStrip(ui: UiState, actions: Actions) {
+    if (ui.fonts >= MushafText.PAGES) return
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    if (ui.fontsLoading) Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("المصحف بينزل: ${ar(ui.fonts)} من ${ar(MushafText.PAGES)}", Modifier.weight(1f), color = dim, style = MaterialTheme.typography.labelSmall)
+            Text("وقّف", Modifier.clickable { actions.stopDownload() }.padding(6.dp), color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+        }
+        LinearProgressIndicator({ ui.fonts / MushafText.PAGES.toFloat() }, Modifier.fillMaxWidth())
+    } else if (!ui.downloadHintClosed) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("نزّل المصحف كله، ٨٥ ميجا", Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelMedium)
+        TextButton({ actions.downloadMushaf() }) { Text("نزّله") }
+        IconButton({ actions.closeDownloadHint() }) { Icon(Icons.Default.Close, "بعدين", Modifier.size(18.dp)) }
+    }
+}
+
+@Composable
+private fun SelectionPanel(sel: Selection, q: Quran, planner: Planner, set: (Selection?) -> Unit, go: (Int) -> Unit, onSave: (Entry) -> Unit, onContinue: () -> Unit) {
+    val e = sel.entry; val dim = MaterialTheme.colorScheme.onSurfaceVariant; val m = planner.mosqueOf(e)
+    val problem = e.problem(q)
+    Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 8.dp).testTag("panel")) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(e.title(q), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    when {
+                        sel.pick == Pick.FROM -> "دوس على أول آية"
+                        e.to == 0 -> "دوس على آخر آية، حتى لو في صفحة تانية"
+                        problem != null -> problem
+                        else -> listOfNotNull(pagesText(e.totalLength(q)), e.firstShare(q)?.let { "الأولى ${ar(Math.round(it * 100))}٪" }, if (e.repeated > 0) "هتعيد ${ayat(e.repeated)}" else null, e.sajdaText(q)).joinToString("، ")
+                    }, color = if (problem != null) MaterialTheme.colorScheme.error else dim, style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            e.firstShare(q)?.let { RakahBars(it, MaterialTheme.colorScheme.primary) }
+            IconButton({ set(null) }) { Icon(Icons.Default.Close, "الغي التحديد") }
+        }
+        // الخانة المتعلّمة هي اللي الدوسة الجاية هتغيّرها
+        Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp)) {
+            fun jump(p: Pick, a: Int) { set(sel.copy(pick = p)); if (a > 0) go(q.page(e.surah, a)) }
+            FilterChip(sel.pick == Pick.FROM, { jump(Pick.FROM, e.from) }, { Text("من ${if (e.from > 0) ar(e.from) else "؟"}") })
+            FilterChip(sel.pick == Pick.TO, { jump(Pick.TO, e.to) }, { Text("لـ ${if (e.to > 0) ar(e.to) else "؟"}") })
+            if (e.short > 0) InputChip(false, { set(sel.copy(entry = e.copy(short = 0), pick = Pick.STOP)) }, { Text("التانية: ${q.surah(e.short).name}") }, trailingIcon = { Icon(Icons.Default.Close, "شيلها", Modifier.size(16.dp)) })
+            else if (e.complete && e.to > e.from) {
+                FilterChip(sel.pick == Pick.STOP, { jump(Pick.STOP, e.stop) }, { Text("الوقفة ${if (e.stop > 0) ar(e.stop) else "؟"}") })
+                if (e.stop > 0 && (m.allowRepeat || e.r2From > 0)) FilterChip(sel.pick == Pick.SECOND, { jump(Pick.SECOND, e.secondStart) }, { Text("التانية من ${ar(e.secondStart)}") })
+            }
+        }
+        // اقتراحات الخطوة دي
+        val tips: List<Pair<String, Entry>> = remember(e, sel.pick, m.longFirst) {
+            when {
+                e.from > 0 && (e.to == 0 || sel.pick == Pick.TO) -> listOf("آخر السورة" to q.surah(e.surah).count, "آخر الربع" to q.rubEnd(e.surah, e.from), "آخر الركوع" to q.rukuEnd(e.surah, e.from))
+                    .distinctBy { it.second }.sortedBy { it.second }.filter { it.second != e.to }.map { (t, a) -> "$t ${ar(a)}" to e.copy(to = a, stop = 0, r2From = 0) }
+                sel.pick == Pick.STOP && e.complete && e.short == 0 -> q.stopHints(e.surah, e.from, e.to, m.longFirst).filter { it.ayah != e.stop }.map { "${ar(it.ayah)}، ${it.why}" to e.copy(stop = it.ayah, r2From = 0) }
+                else -> emptyList()
+            }
+        }
+        if (tips.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
+            Text("اقتراح:", color = dim, style = MaterialTheme.typography.labelMedium)
+            for ((t, x) in tips) SuggestionChip({ set(sel.copy(entry = x, pick = if (x.short > 0) Pick.TO else Pick.STOP)) }, { Text(t) })
+        }
+        if (e.from > 0) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Button({ if (sel.isNew) onContinue() else onSave(e) }, Modifier.weight(1f), enabled = problem == null) { Text(if (sel.isNew) "سجّله أو سكّنه" else "احفظ") }
+            OutlinedButton({ if (sel.isNew) onSave(e.copy(status = Status.BACKLOG, date = "")) else onContinue() }, enabled = problem == null) { Text(if (sel.isNew) "للباكلوج" else "تفاصيل") }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MushafIndex(q: Quran, onClose: () -> Unit, onGo: (Int) -> Unit) {
+    var text by remember { mutableStateOf("") }; var juz by remember { mutableStateOf(false) }
+    val f = Quran.fold(text); val n = digits(text)
+    ModalBottomSheet(onClose, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.background) {
+        Column(Modifier.fillMaxHeight(0.92f).padding(horizontal = 16.dp)) {
+            OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("اسم السورة أو رقم الصفحة") }, leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true)
+            Row(Modifier.padding(vertical = 4.dp), Arrangement.spacedBy(8.dp)) { FilterChip(!juz, { juz = false }, { Text("السور") }); FilterChip(juz, { juz = true }, { Text("الأجزاء") }) }
+            LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
+                if (n in 1..MushafText.PAGES) item { IndexRow("صفحة ${ar(n)}", "", "") { onGo(n) } }
+                if (juz) items((1..30).toList()) { j -> val (s, a) = q.juzStart(j); IndexRow("الجزء ${ar(j)}", "من ${q.surah(s).name} ${ar(a)}", ar(q.page(s, a))) { onGo(q.page(s, a)) } }
+                else items(q.surahs.filter { f.isEmpty() || n > 0 || Quran.fold(it.name).contains(f) }, { it.number }) { s -> IndexRow("${ar(s.number)}. ${s.name}", ayat(s.count), ar(s.pages[0])) { onGo(s.pages[0]) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IndexRow(a: String, b: String, c: String, go: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = go).padding(vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(a, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall)
+        Text(b, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        Text(c, Modifier.width(48.dp), textAlign = TextAlign.End, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
+    }
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+// ---------- وضع الصلاة ----------
+val HafsFamily = FontFamily(Font(R.font.hafs))
+
+/** بصّة قبل الإقامة: أول كل ركعة، والآية اللي هتقف عندها، بخط كبير */
+@Composable
+fun PrayerView(e: Entry, q: Quran, mushaf: MushafText?, onClose: () -> Unit, onMushaf: () -> Unit) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(Unit) { view.keepScreenOn = true; onDispose { view.keepScreenOn = false } }
+    androidx.activity.compose.BackHandler { onClose() }
+    val c = e.prayer.color()
+    Column(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 20.dp)) {
+        Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { Text(e.prayer.label, color = c, style = MaterialTheme.typography.titleLarge); Text(e.title(q), style = MaterialTheme.typography.titleMedium) }
+            IconButton(onClose) { Icon(Icons.Default.Close, "اقفل") }
+        }
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            val firstEnd = if (e.short > 0 || e.stop == 0) e.to else e.stop
+            item { RakahCard("الركعة الأولى", e.surah, e.startAyah(q), firstEnd, q, mushaf, c) }
+            if (e.short > 0) item { RakahCard("الركعة التانية", e.short, 1, q.surah(e.short).count, q, mushaf, c) }
+            else if (e.stop > 0) item { RakahCard("الركعة التانية", e.surah, e.secondStart, e.to, q, mushaf, c) }
+            e.sajdaText(q)?.let { t -> item { Text(t, Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center) } }
+            if (e.note.isNotBlank()) item { Text(e.note, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+        Button(onMushaf, Modifier.fillMaxWidth().padding(vertical = 12.dp).height(50.dp)) { Text("افتحه في المصحف", style = MaterialTheme.typography.titleMedium) }
+    }
+}
+
+@Composable
+private fun RakahCard(title: String, surah: Int, from: Int, to: Int, q: Quran, mushaf: MushafText?, c: androidx.compose.ui.graphics.Color) {
+    val big = MaterialTheme.typography.headlineMedium.copy(fontFamily = HafsFamily, fontSize = 27.sp, lineHeight = 48.sp)
+    Panel {
+        Text("$title: ${q.surah(surah).name}${if (from == 1 && to == q.surah(surah).count) "" else " من ${ar(from)}" + if (to > 0) " لـ ${ar(to)}" else ""}", color = c, style = MaterialTheme.typography.titleMedium)
+        mushaf ?: return@Panel
+        Text("تبدأ", Modifier.padding(top = 6.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        val a = mushaf.ayah(surah, from).map { it.removePrefix("۞").trim() }.filter { it.isNotEmpty() }; Text(a.take(7).joinToString(" ") + if (a.size > 7) " …" else "", style = big)
+        if (to > 0 && to != from) {
+            Text("تقف عند آية ${ar(to)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            val z = mushaf.ayah(surah, to); Text((if (z.size > 7) "… " else "") + z.takeLast(7).joinToString(" "), style = big)
+        }
+    }
+}

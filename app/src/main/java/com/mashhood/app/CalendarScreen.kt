@@ -72,7 +72,7 @@ private fun Modifier.draggable(e: Entry, drag: Drag, onDrop: (Entry, Planner.Slo
 }
 
 @Composable
-fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (Entry, Boolean) -> Unit, modifier: Modifier) {
+fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (Entry, Boolean) -> Unit, onMushaf: (Entry) -> Unit, onPray: (Entry) -> Unit, modifier: Modifier) {
     var weekDay by rememberSaveable { mutableStateOf(weekStart(ui.today).toString()) }
     val start = LocalDate.parse(weekDay)
     var month by rememberSaveable { mutableStateOf(false) }
@@ -158,7 +158,7 @@ fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, ed
     opened?.let { (id, s) ->
         val e = ui.entries.firstOrNull { it.id == id }
         if (e == null) opened = null
-        else EntrySheet(e, s, ui, q, planner, actions, onDismiss = { opened = null }, onEdit = { opened = null; edit(e, false) })
+        else EntrySheet(e, s, ui, q, planner, actions, onDismiss = { opened = null }, onEdit = { opened = null; edit(e, false) }, onMushaf = { opened = null; onMushaf(e) }, onPray = { opened = null; onPray(e) })
     }
     clash?.let { (e, s, old) ->
         AlertDialog(
@@ -287,7 +287,7 @@ private fun SlotRow(
 
 @Composable
 private fun BacklogTray(ui: UiState, q: Quran, drag: Drag, onDrop: (Entry, Planner.Slot) -> Unit) {
-    val back = ui.entries.filter { it.status == Status.BACKLOG }.sortedBy { it.createdAt }
+    val back = ui.entries.filter { it.status == Status.BACKLOG }.inMushafOrder(q)
     if (back.isEmpty()) return
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp)) {
         Text("الباكلوج: دوس مطوّل على المقطع واسحبه للخانة", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
@@ -299,7 +299,7 @@ private fun BacklogTray(ui: UiState, q: Quran, drag: Drag, onDrop: (Entry, Plann
                         .background(c.copy(alpha = if (held) 0.04f else 0.12f)).padding(horizontal = 12.dp, vertical = 7.dp),
                 ) {
                     Text(e.title(q), style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    Text(listOfNotNull(e.prayer.label, if (e.complete) pagesText(e.totalLength(q)) else "ناقص تحديد", if (e.review) "مراجعة" else null).joinToString("، "), color = c, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    Text(listOfNotNull("ج ${ar(q.juz(e.surah, e.startAyah(q)))}", e.prayer.label, if (e.complete) pagesText(e.totalLength(q)) else "ناقص تحديد", if (e.review) "مراجعة" else null).joinToString("، "), color = c, style = MaterialTheme.typography.labelSmall, maxLines = 1)
                 }
             }
         }
@@ -358,10 +358,10 @@ private fun slotTitle(s: Planner.Slot, ui: UiState, planner: Planner) =
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SlotSheet(s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, onDismiss: () -> Unit, onPick: (Entry) -> Unit, onNew: (Entry) -> Unit) {
-    var saved by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }; var best by rememberSaveable { mutableStateOf(false) }
     val r = planner.range(s)
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.background) {
-        val list = if (saved) ui.entries.filter { it.status == Status.SAVED }.map { it.copy(id = Entry.newId()) } else planner.ranked(s)
+        val list = if (saved) remember(ui.entries) { ui.entries.filter { it.status == Status.SAVED }.inMushafOrder(q).map { it.copy(id = Entry.newId()) } } else planner.ranked(s).let { if (best) it else it.inMushafOrder(q) }
         LazyColumn(Modifier.fillMaxWidth().heightIn(max = 620.dp).testTag("slotSheet"), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
                 Text(slotTitle(s, ui, planner), style = MaterialTheme.typography.titleLarge, color = s.prayer.color())
@@ -371,6 +371,9 @@ private fun SlotSheet(s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, 
                     Spacer(Modifier.weight(1f))
                     FilledTonalButton({ onNew(planner.place(Entry(surah = 0), s, ui.today)) }) { Text("مقطع جديد") }
                 }
+            }
+            if (!saved && list.size > 1) item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { FilterChip(!best, { best = false }, { Text("بترتيب المصحف") }); FilterChip(best, { best = true }, { Text("الأنسب الأول") }) }
             }
             planner.occasion(s)?.let { o ->
                 item {
@@ -392,19 +395,21 @@ private fun SlotSheet(s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, 
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EntrySheet(e: Entry, s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, actions: Actions, onDismiss: () -> Unit, onEdit: () -> Unit) {
+fun EntrySheet(e: Entry, s: Planner.Slot, ui: UiState, q: Quran, planner: Planner, actions: Actions, onDismiss: () -> Unit, onEdit: () -> Unit, onMushaf: () -> Unit, onPray: () -> Unit) {
     var moving by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(true), containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(slotTitle(s, ui, planner), style = MaterialTheme.typography.titleLarge, color = s.prayer.color())
+            Text(when (e.status) { Status.BACKLOG -> "في الباكلوج، ${e.prayer.label}"; Status.SAVED -> "في المفضلة"; else -> slotTitle(s, ui, planner) }, style = MaterialTheme.typography.titleLarge, color = e.prayer.color())
             Panel {
                 EntryBody(e, q)
                 if (e.status == Status.PLANNED) for (w in planner.warnings(e, s)) if (w != "محتاج مراجعة حفظ" && w != "ناقص تحديد") Text(w, Modifier.padding(top = 3.dp), color = Prayer.MAGHRIB.color(), style = MaterialTheme.typography.labelMedium)
             }
             if (e.status == Status.PLANNED && s.day <= ui.today) Button({ actions.save(e.copy(status = Status.DONE), "اتسجّلت"); onDismiss() }, Modifier.fillMaxWidth()) { Text("صليت بيها") }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onEdit) { Text("عدّل") }
+                FilledTonalButton(onMushaf) { Text("في المصحف") }
+                if (e.from > 0) FilledTonalButton(onPray) { Text("وضع الصلاة") }
+                OutlinedButton(onEdit) { Text("عدّل") }
                 if (e.status == Status.PLANNED) {
                     FilledTonalButton({ moving = true }) { Text("انقله ليوم تاني") }
                     OutlinedButton({ actions.save(e.copy(status = Status.BACKLOG, date = ""), "رجع الباكلوج"); onDismiss() }) { Text("رجّعه الباكلوج") }

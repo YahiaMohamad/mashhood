@@ -10,7 +10,13 @@ class Quran(text: String) {
     private val rukuStarts: Map<Int, List<Int>>
     private val rubStarts: Map<Int, List<Int>>
 
+    private val juzStarts: List<Pair<Int, Int>>
+    val rubs: List<Pair<Int, Int>>
+    private val sajdas: Set<Pair<Int, Int>>
+
     init {
+        var juz = emptyList<Pair<Int, Int>>(); var rubAll = emptyList<Pair<Int, Int>>(); var saj = emptySet<Pair<Int, Int>>()
+        fun pairs(s: String) = s.split(',').map { x -> x.split(':').let { it[0].toInt() to it[1].toInt() } }
         val list = ArrayList<Surah>(114)
         var rub = emptyMap<Int, List<Int>>()
         var ruku = emptyMap<Int, List<Int>>()
@@ -23,11 +29,14 @@ class Quran(text: String) {
                     p[4].split(',').map { it.toInt() / 1000f }.toFloatArray(),
                     p[5].split(',').map { it.toInt() }.toIntArray(),
                 )
-                "RUB" -> rub = starts(p[1])
+                "JUZ" -> juz = pairs(p[1])
+                "SAJDA" -> saj = pairs(p[1]).toSet()
+                "RUB" -> { rub = starts(p[1]); rubAll = pairs(p[1]) }
                 "RUKU" -> ruku = starts(p[1])
             }
         }
         require(list.size == 114) { "quran_meta" }
+        juzStarts = juz; rubs = rubAll; sajdas = saj
         surahs = list; rubStarts = rub; rukuStarts = ruku
     }
 
@@ -48,6 +57,18 @@ class Quran(text: String) {
     fun rukus(surah: Int): List<Int> = rukuStarts[surah].orEmpty().let { if (it.firstOrNull() == 1) it else listOf(1) + it }
     /** آخر آية في الركوع اللي فيه الآية دي */
     fun rukuEnd(surah: Int, ayah: Int): Int = rukuStarts[surah]?.firstOrNull { it > ayah }?.minus(1) ?: surah(surah).count
+    fun isRukuStart(surah: Int, ayah: Int): Boolean = ayah in rukuStarts[surah].orEmpty()
+    fun rubEnd(surah: Int, ayah: Int): Int = rubStarts[surah]?.firstOrNull { it > ayah }?.minus(1) ?: surah(surah).count
+    fun rubStartOf(surah: Int, ayah: Int): Int = rubStarts[surah]?.lastOrNull { it <= ayah } ?: 1
+    fun rukuStartOf(surah: Int, ayah: Int): Int = rukuStarts[surah]?.lastOrNull { it <= ayah } ?: 1
+
+    private fun index(l: List<Pair<Int, Int>>, s: Int, a: Int): Int = l.indexOfLast { (x, y) -> x < s || (x == s && y <= a) } + 1
+    fun juz(surah: Int, ayah: Int): Int = index(juzStarts, surah, maxOf(1, ayah)).coerceAtLeast(1)
+    fun rub(surah: Int, ayah: Int): Int = index(rubs, surah, maxOf(1, ayah)).coerceAtLeast(1)
+    fun juzStart(n: Int): Pair<Int, Int> = juzStarts[n - 1]
+    fun page(surah: Int, ayah: Int): Int = surah(surah).let { it.pages[ayah.coerceIn(1, it.count) - 1] }
+    fun sajdas(surah: Int, from: Int, to: Int): List<Int> = sajdas.filter { it.first == surah && it.second in from..to }.map { it.second }.sorted()
+
     fun isRubStart(surah: Int, ayah: Int): Boolean = ayah > 0 && ayah in rubStarts[surah].orEmpty()
 
     data class StopHint(val ayah: Int, val share: Float, val why: String)

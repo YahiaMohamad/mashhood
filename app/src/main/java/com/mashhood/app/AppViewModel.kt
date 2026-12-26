@@ -23,6 +23,7 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 
 class MashhoodApp : Application() {
+    val fonts by lazy { PageFonts(this) }
     val quran by lazy { Quran(assets.open("quran_meta.txt").bufferedReader().use { it.readText() }) }
     val cloud by lazy { Cloud(this) }
 }
@@ -38,6 +39,13 @@ data class UiState(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     /** شاشات التعريف: أول فتح، أو من الإعدادات */
     val intro: Boolean = false,
+    /** آخر صفحة مفتوحة في المصحف */
+    val page: Int = 1,
+    /** عدد صفحات المصحف اللي خطوطها على الجهاز */
+    val fonts: Int = 0,
+    val fontsLoading: Boolean = false,
+    val downloadHintClosed: Boolean = false,
+    val online: Boolean = true,
     val signingIn: Boolean = false,
     val signInError: String? = null,
     val deleting: Boolean = false,
@@ -73,6 +81,10 @@ interface Actions {
     fun saveSettings(s: Settings) {}
     fun saveMosque(m: Mosque) {}
     fun deleteMosque(m: Mosque) {}
+    fun setPage(p: Int) {}
+    fun downloadMushaf() {}
+    fun stopDownload() {}
+    fun closeDownloadHint() {}
     fun showIntro() {}
     fun closeIntro() {}
     fun checkUpdate() {}
@@ -89,15 +101,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     private val prefs = app.getSharedPreferences("app", Context.MODE_PRIVATE)
     private val local = MutableStateFlow(
         UiState(theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", "")!!) }.getOrDefault(ThemeMode.SYSTEM),
+            page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = prefs.getBoolean("fontsHint", false),
             intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null),
     )
     val ui: StateFlow<UiState> = combine(local, cloud.account, cloud.state) { l, a, c -> l.copy(account = a, cloud = c) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, local.value.copy(account = cloud.account.value, cloud = cloud.state.value))
 
+    /** نص المصحف وتوزيعه؛ null لحد ما يتقرا من الملف أول ما التطبيق يفتح */
+    val mushaf = MutableStateFlow<MushafSource?>(null)
+    private var download: kotlinx.coroutines.Job? = null
     private var waitingApk: File? = null
     private var lastCheck = 0L
 
     init {
+        viewModelScope.launch {
+            val (src, n) = withContext(Dispatchers.IO) { MushafText(app.assets.open("mushaf.txt").bufferedReader().use { it.readLines() }, quran) to m.fonts.count() }
+            mushaf.value = MushafSource(src) { p -> m.fonts.face(p).also { f -> if (f != null && local.value.fonts < MushafText.PAGES && download == null) countFonts() } }
+            local.update { it.copy(fonts = n) }
+        }
+        // النت رجع: الصفحات اللي خطها ناقص تجيبه لوحدها
+        runCatching {
+            app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: android.net.Network) { local.update { it.copy(online = true) } }
+                override fun onLost(network: android.net.Network) { local.update { it.copy(online = false) } }
+            })
+        }
         // الساعة تتحرك والتطبيق مفتوح: اليوم الجديد، والمغرب
         viewModelScope.launch { while (true) { kotlinx.coroutines.delay(60_000); local.update { it.copy(now = LocalDateTime.now()) } } }
     }
@@ -197,6 +225,23 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
 
     // ---------- الإعدادات ----------
     override fun setTheme(t: ThemeMode) { prefs.edit { putString("theme", t.name) }; local.update { it.copy(theme = t) } }
+    private suspend fun countFonts() { val n = withContext(Dispatchers.IO) { m.fonts.count() }; local.update { it.copy(fonts = n) } }
+    override fun setPage(p: Int) { prefs.edit { putInt("page", p) } }
+    override fun closeDownloadHint() { prefs.edit { putBoolean("fontsHint", true) }; local.update { it.copy(downloadHintClosed = true) } }
+    override fun stopDownload() { download?.cancel() }
+    override fun downloadMushaf() {
+        if (download != null) return
+        local.update { it.copy(fontsLoading = true) }
+        download = viewModelScope.launch {
+            try {
+                m.fonts.downloadAll { n -> local.update { it.copy(fonts = n) } }
+                say("المصحف كله بقى على الموبايل")
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { say("التنزيل وقف. لما النت يرجع، نزّله تاني وهيكمّل من مكانه.") }
+            finally { download = null; local.update { it.copy(fontsLoading = false) } }
+        }
+    }
+
     override fun showIntro() = local.update { it.copy(intro = true) }
     override fun closeIntro() { prefs.edit { putBoolean("introSeen", true) }; local.update { it.copy(intro = false) } }
     override fun saveSettings(s: Settings) = cloud.saveSettings(s)

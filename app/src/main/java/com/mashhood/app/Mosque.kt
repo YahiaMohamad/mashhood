@@ -145,6 +145,7 @@ class Planner(private val q: Quran, private val entries: List<Entry>, mosques: L
         }
         if (e.review && e.status != Status.DONE) add("محتاج مراجعة حفظ")
         if (!e.complete) add("ناقص تحديد")
+        if (e.short in 1 until e.surah) add("سورة التانية قبل الأولى في المصحف")
     }
 
     fun kinds(e: Entry): Set<Kind> = buildSet {
