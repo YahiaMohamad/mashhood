@@ -129,7 +129,7 @@ fun EditorScreen(start: Entry, isNew: Boolean, ui: UiState, q: Quran, planner: P
                 Text("لأنهي صلاة؟", style = MaterialTheme.typography.titleMedium)
                 val dated = e.status == Status.DONE || e.status == Status.PLANNED
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (p in if (dated) Prayer.daily else Prayer.entries) FilterChip(e.prayer == p, { e = e.copy(prayer = p) }, { Text(p.label) })
+                    for (p in if (!dated) Prayer.entries else if (start.prayer in Prayer.ramadan) Prayer.daily + start.prayer else Prayer.daily) FilterChip(e.prayer == p, { e = e.copy(prayer = p) }, { Text(p.label) })
                 }
                 if (planner.mosques.size > 1) {
                     Text("أنهي مسجد؟", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)

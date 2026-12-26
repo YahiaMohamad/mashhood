@@ -57,7 +57,7 @@ object Times {
             Prayer.FAJR -> solve(c.method.fajr, -1, 5.0)
             Prayer.MAGHRIB -> solve(0.833, 1, 18.0)
             Prayer.ISHA -> if (c.method.isha < 0) solve(0.833, 1, 18.0)?.let { it - c.method.isha / 60 } else solve(c.method.isha, 1, 19.5)
-            Prayer.ANY -> null
+            else -> null
         } ?: return null
         val off = ZoneId.of(c.zone).rules.getOffset(d.atTime(12, 0)).totalSeconds / 3600.0
         val min = ((local - c.lon / 15 + off) * 60).roundToInt()

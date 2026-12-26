@@ -54,9 +54,9 @@ val LocalDark = staticCompositionLocalOf { false }
 /** لون الصلاة: شروق للفجر، وغروب للمغرب، وليل للعشاء */
 @Composable
 fun Prayer.color(): Color = if (LocalDark.current) when (this) {
-    Prayer.FAJR -> Color(0xFF6FC7DC); Prayer.MAGHRIB -> Color(0xFFF3A478); Prayer.ISHA -> Color(0xFFB0B1F5); Prayer.ANY -> Color(0xFFB5C3DB)
+    Prayer.FAJR -> Color(0xFF6FC7DC); Prayer.MAGHRIB -> Color(0xFFF3A478); Prayer.ISHA -> Color(0xFFB0B1F5); Prayer.TARAWEEH -> Color(0xFF8FD3A6); Prayer.TAHAJJUD -> Color(0xFFD9A6E8); Prayer.ANY -> Color(0xFFB5C3DB)
 } else when (this) {
-    Prayer.FAJR -> Color(0xFF10748F); Prayer.MAGHRIB -> Color(0xFFB9501C); Prayer.ISHA -> Color(0xFF4B4DB5); Prayer.ANY -> Color(0xFF4A5A75)
+    Prayer.FAJR -> Color(0xFF10748F); Prayer.MAGHRIB -> Color(0xFFB9501C); Prayer.ISHA -> Color(0xFF4B4DB5); Prayer.TARAWEEH -> Color(0xFF2B7A4B); Prayer.TAHAJJUD -> Color(0xFF8A3FA0); Prayer.ANY -> Color(0xFF4A5A75)
 }
 
 @Composable

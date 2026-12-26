@@ -61,6 +61,8 @@ data class UiState(
     val today: LocalDate get() = now.toLocalDate()
     val entries: List<Entry> get() = cloud.entries.orEmpty()
     val settings: Settings get() = cloud.settings
+    /** خطة رمضان الحالي أو الجاي، أو null لو لسه ما اتعملتش */
+    val ramadan: RamadanPlan? get() = Ramadan.year(today, settings.hijriShift).let { y -> cloud.plans.firstOrNull { it.year == y } }
 }
 
 /** كل ما تطلبه الشاشات؛ مفصول عن التنفيذ حتى تُختبر الشاشات وحدها */
@@ -79,6 +81,7 @@ interface Actions {
     fun cancelImport() {}
     fun setTheme(t: ThemeMode) {}
     fun saveSettings(s: Settings) {}
+    fun savePlan(p: RamadanPlan) {}
     fun saveMosque(m: Mosque) {}
     fun deleteMosque(m: Mosque) {}
     fun setPage(p: Int) {}
@@ -245,6 +248,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     override fun showIntro() = local.update { it.copy(intro = true) }
     override fun closeIntro() { prefs.edit { putBoolean("introSeen", true) }; local.update { it.copy(intro = false) } }
     override fun saveSettings(s: Settings) = cloud.saveSettings(s)
+    override fun savePlan(p: RamadanPlan) = cloud.savePlan(p)
     override fun saveMosque(m: Mosque) = cloud.saveMosque(m)
 
     /** مقاطع المسجد الممسوح ترجع للأساسي، فلا يضيع شيء من السجل */

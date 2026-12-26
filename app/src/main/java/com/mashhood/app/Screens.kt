@@ -116,7 +116,7 @@ fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> 
 
 // ---------- الرئيسية ----------
 @Composable
-fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, modifier: Modifier) {
+fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, openRamadan: () -> Unit, modifier: Modifier) {
     val t = ui.today
     val planned = ui.entries.filter { it.status == Status.PLANNED && it.day != null }.sortedWith(compareBy({ it.date }, { it.prayer.ordinal }))
     val late = planned.filter { it.day!! < t }
@@ -138,6 +138,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
                 }
             }
         }
+        item { RamadanCard(ui, q, openRamadan) }
         for (p in Prayer.daily) {
             val list = ui.entries.filter { it.prayer == p && it.day == t && (it.status == Status.DONE || it.status == Status.PLANNED) }
             if (list.isEmpty() && planner.slots(t, p).isEmpty()) continue
@@ -239,7 +240,7 @@ fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (
     val list = done.filter { filter == null || it.prayer == filter }.sortedWith(compareByDescending<Entry> { it.date }.thenByDescending { it.prayer.ordinal }.thenByDescending { it.createdAt })
     LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Header("السجل") }
-        item { Chips(listOf<Pair<Prayer?, String>>(null to "الكل ${ar(done.size)}") + Prayer.daily.map { p -> p to "${p.label} ${ar(done.count { it.prayer == p })}" }, filter) { filter = it } }
+        item { Chips(listOf<Pair<Prayer?, String>>(null to "الكل ${ar(done.size)}") + (Prayer.daily + Prayer.ramadan.filter { p -> done.any { it.prayer == p } }).map { p -> p to "${p.label} ${ar(done.count { it.prayer == p })}" }, filter) { filter = it } }
         if (list.isEmpty()) item { Empty("لسه مفيش قراءة متسجلة هنا. سجّل أول واحدة من الزرار اللي تحت.") }
         items(list, { it.id }) { e ->
             val d = e.day!!
@@ -286,7 +287,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
     LazyColumn(modifier, state, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Header("قايمة الانتظار", "اللي ناوي تصلي بيه، بترتيب المصحف") }
         item {
-            Chips(listOf("all" to "الكل ${ar(back.size)}") + Prayer.daily.map { p -> p.id to "${p.label} ${ar(back.count { it.prayer == p || it.prayer == Prayer.ANY })}" } + ("saved" to "المفضلة ${ar(saved.size)}"), filter) { filter = it }
+            Chips(listOf("all" to "الكل ${ar(back.size)}") + (Prayer.daily + Prayer.ramadan.filter { p -> back.any { it.prayer == p } }).map { p -> p.id to "${p.label} ${ar(back.count { it.prayer == p || it.prayer == Prayer.ANY })}" } + ("saved" to "المفضلة ${ar(saved.size)}"), filter) { filter = it }
         }
         if (list.isEmpty()) item { Empty(if (filter == "saved") "المفضلة فاضية. من شاشة التعديل اختار «مفضلة»." else "مفيش حاجة هنا. ضيف مقطع ناوي تصلي بيه.") }
         if (groups.size > 1) item {

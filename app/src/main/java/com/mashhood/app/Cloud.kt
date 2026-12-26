@@ -40,6 +40,7 @@ data class CloudState(
     val fromCache: Boolean = true,
     val settings: Settings = Settings(),
     val mosques: List<Mosque> = emptyList(),
+    val plans: List<RamadanPlan> = emptyList(),
     /** القواعد المنشورة أقدم من التطبيق: السجل شغال، والمساجد والإعدادات لأ */
     val oldRules: Boolean = false,
     val error: CloudError? = null,
@@ -89,6 +90,7 @@ class Cloud(context: Context) {
 
     private fun userDoc(uid: String) = db.collection("users").document(uid)
     private fun mosques(uid: String) = userDoc(uid).collection("mosques")
+    private fun plans(uid: String) = userDoc(uid).collection("plans")
     private fun entries(uid: String) = userDoc(uid).collection("entries")
 
     fun retry() = listen(auth.currentUser?.uid)
@@ -116,6 +118,10 @@ class Cloud(context: Context) {
             userDoc(uid).addSnapshotListener { snap, e ->
                 if (listeningTo != uid || e != null || snap == null) return@addSnapshotListener
                 _state.value = _state.value.copy(settings = Codec.settings(snap.data.orEmpty()))
+            },
+            plans(uid).addSnapshotListener { snap, e ->
+                if (listeningTo != uid || e != null || snap == null) return@addSnapshotListener
+                _state.value = _state.value.copy(plans = snap.documents.mapNotNull { d -> d.data?.let(Codec::ramadan) })
             },
             mosques(uid).addSnapshotListener { snap, e ->
                 if (listeningTo != uid) return@addSnapshotListener
@@ -166,6 +172,11 @@ class Cloud(context: Context) {
         mosques(uid).document(m.id).set(Codec.toMap(m)).addOnFailureListener(::rejected)
     }
 
+    fun savePlan(p: RamadanPlan) {
+        val uid = listeningTo ?: return
+        plans(uid).document(p.id).set(Codec.toMap(p)).addOnFailureListener(::rejected)
+    }
+
     fun deleteMosque(id: String) {
         val uid = listeningTo ?: return
         mosques(uid).document(id).delete().addOnFailureListener(::rejected)
@@ -214,6 +225,7 @@ class Cloud(context: Context) {
         user.reauthenticate(credential).await()
         withTimeout(60_000) {
             val docs = entries(user.uid).get(Source.SERVER).await().documents +
+                runCatching { plans(user.uid).get(Source.SERVER).await().documents }.getOrDefault(emptyList()) +
                 runCatching { mosques(user.uid).get(Source.SERVER).await().documents }.getOrDefault(emptyList())
             for (part in docs.chunked(400)) {
                 val b = db.batch(); part.forEach { b.delete(it.reference) }; b.commit().await()

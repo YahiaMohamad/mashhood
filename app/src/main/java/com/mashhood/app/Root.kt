@@ -115,6 +115,9 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     var praying by remember { mutableStateOf<Entry?>(null) }
     var looking by remember { mutableStateOf<Entry?>(null) }
     fun toMushaf(e: Entry) { ms.open(e, q); praying = null; tab = Tab.MUSHAF }
+    var ramadan by rememberSaveable { mutableStateOf(false) }
+    // يفضل مكانه لما الإمام يضيف مقطع ويرجع؛ ويفتح على الليلة
+    val nights = remember(ui.today, ui.ramadan == null) { androidx.compose.foundation.lazy.LazyListState(ui.ramadan?.let { Ramadan(q, it, ui.settings.hijriShift).night(ui.today) }?.takeIf { it in 1..Ramadan.NIGHTS } ?: 0) }
     var mosque by remember { mutableStateOf<Pair<Mosque, Boolean>?>(null) }
     val planner = remember(ui.cloud.entries, ui.cloud.mosques, ui.settings) { Planner(q, ui.entries, ui.cloud.mosques, ui.settings) }
     val snack = remember { SnackbarHostState() }
@@ -133,6 +136,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
             onSave = { actions.saveMosque(it); mosque = null }, onDelete = { actions.deleteMosque(x); mosque = null })
         return
     }
+    if (ramadan) { RamadanScreen(ui, q, planner, actions, nights, onClose = { ramadan = false }, onAdd = { editing = it to true }, onEdit = { editing = it to false }, onPage = { ms.jump = it; ramadan = false; tab = Tab.MUSHAF }); return }
     praying?.let { PrayerView(it, q, mushaf?.text, { praying = null }) { toMushaf(it) }; return }
     BackHandler(tab != Tab.HOME) { tab = Tab.HOME }
     val add: (Entry) -> Unit = { editing = it to true }
@@ -163,8 +167,8 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), Alignment.TopCenter) {
             val w = Modifier.widthIn(max = 640.dp).fillMaxSize()
             when (tab) {
-                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { tab = Tab.SETTINGS }, { praying = it }, ::toMushaf, { mosque = it to false }, w)
-                Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, ::toMushaf, { praying = it }, w)
+                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { tab = Tab.SETTINGS }, { praying = it }, ::toMushaf, { mosque = it to false }, { ramadan = true }, w)
+                Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, ::toMushaf, { praying = it }, { ramadan = true }, w)
                 Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w)
                 Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
                 Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, ::toMushaf, w)

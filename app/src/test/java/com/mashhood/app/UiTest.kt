@@ -35,6 +35,8 @@ class UiTest {
         val mosques = ArrayList<Mosque>(); val settings = ArrayList<Settings>(); var introClosed = 0; var updates = 0; var laters = 0
         override fun startUpdate() { updates++ }
         override fun laterUpdate() { laters++ }
+        val plans = ArrayList<RamadanPlan>()
+        override fun savePlan(p: RamadanPlan) { plans += p }
         override fun saveMosque(m: Mosque) { mosques += m }
         override fun saveSettings(s: Settings) { settings += s }
         override fun closeIntro() { introClosed++ }
@@ -269,4 +271,31 @@ class UiTest {
         rule.onNodeWithText("الصلاة خدت كام دقيقة؟").performScrollTo().performTextInput("١٣"); shot("56-minutes"); rule.onNodeWithText("احفظ").performClick(); assertEquals(13, fake.saved.single().minutes)
     }
     @Test @Config(qualifiers = "ar-w320dp-h640dp-hdpi") fun smallTabs() { show(timedUi(), Tab.BACKLOG); shot("57-small-tabs") }
+
+    // ---------- رمضان ----------
+    @Test fun ramadanSetup() {
+        show(ui { copy(now = LocalDate.of(2027, 1, 10).atTime(10, 0)) }); rule.onNodeWithText("جهّز خطة التراويح والتهجد").performScrollTo().performClick(); shot("60-ramadan-setup")
+        rule.onNodeWithText("هتختم ليلة ٣٠. لو الشهر طلع ٢٩ هيتبقى ورد ليلة.").assertExists()
+        rule.onNodeWithText("أختم ليلة ٢٩").performClick(); assertEquals(29, fake.plans.last().finish)
+        rule.onAllNodesWithText("٤").onFirst().performClick(); rule.onNodeWithText("يكمّل ختمة التراويح").performScrollTo().performClick(); assertTrue(fake.plans.last().joined); assertEquals(4, fake.plans.last().tahajjud)
+    }
+    private fun inRamadan(p: RamadanPlan, list: List<Entry> = demo) = ui(list) { copy(now = LocalDate.of(2027, 2, 11).atTime(20, 0), cloud = cloud.copy(plans = listOf(p), settings = paced)) }
+    @Test fun ramadanNights() {
+        show(inRamadan(RamadanPlan(1448))); shot("61-ramadan-home"); rule.onNodeWithText("ليلة ٥ رمضان").performClick(); rule.waitForIdle()
+        rule.onNodeWithTag("nights").performScrollToNode(hasText("ليلة ٥"));
+        rule.onNodeWithText("النساء من ٢٤ لـ ١٤٧").performClick(); shot("62-ramadan-night")
+        rule.onNodeWithText("ما صلّيتش الليلة دي").performScrollTo().performClick(); assertEquals(mapOf("t5" to -1), fake.plans.last().actual)
+    }
+    @Test fun ramadanStop() {
+        show(inRamadan(RamadanPlan(1448))); rule.onNodeWithText("ليلة ٥ رمضان").performClick(); rule.waitForIdle(); rule.onNodeWithText("النساء من ٢٤ لـ ١٤٧").performClick()
+        rule.onNodeWithText("وقفت عند آية تانية").performScrollTo().performClick(); rule.onNode(hasText("٦") and hasClickAction() and hasAnyAncestor(hasTestTag("stop"))).performScrollTo().performClick(); shot("63-stop"); rule.onNodeWithText("سجّل").performScrollTo().performClick()
+        val r = Ramadan(q, RamadanPlan(1448), 0); assertEquals(r.session(Prayer.TARAWEEH, 5)!!.rakahs[5].end, fake.plans.last().actual["t5"])
+    }
+    @Test fun ramadanOwn() {
+        val p = RamadanPlan(1448, khatma = false, tahajjud = 4, from = 1)
+        show(inRamadan(p, listOf(x("t1", Prayer.TARAWEEH, Status.PLANNED, "2027-02-11", 12, 1, 29, 18), x("t2", Prayer.TAHAJJUD, Status.PLANNED, "2027-02-11", 50, 1, 45, 30)))); shot("64-home-own")
+        rule.onNodeWithText("ليلة ٥ رمضان").performClick(); rule.waitForIdle(); shot("65-own"); rule.onAllNodesWithText("ضيف مقطع").onLast().performScrollTo().performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("مريم"); rule.onNode(hasText("مريم") and !hasSetTextAction()).performClick(); rule.onNodeWithText("احفظ").performClick()
+        fake.saved.single().run { assertTrue(prayer in Prayer.ramadan); assertTrue(date >= "2027-02-11"); assertEquals(19, surah) }
+    }
 }

@@ -72,7 +72,7 @@ private fun Modifier.draggable(e: Entry, drag: Drag, onDrop: (Entry, Planner.Slo
 }
 
 @Composable
-fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (Entry, Boolean) -> Unit, onMushaf: (Entry) -> Unit, onPray: (Entry) -> Unit, modifier: Modifier) {
+fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (Entry, Boolean) -> Unit, onMushaf: (Entry) -> Unit, onPray: (Entry) -> Unit, onRamadan: () -> Unit, modifier: Modifier) {
     var weekDay by rememberSaveable { mutableStateOf(weekStart(ui.today).toString()) }
     val start = LocalDate.parse(weekDay)
     var month by rememberSaveable { mutableStateOf(false) }
@@ -113,6 +113,7 @@ fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, ed
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     FilterChip(!month, { month = false }, { Text("أسبوع") })
                     FilterChip(month, { month = true }, { Text("شهر") })
+                    AssistChip(onRamadan, { Text("خطة رمضان") })
                     if (start != weekStart(ui.today)) AssistChip({ weekDay = weekStart(ui.today).toString() }, { Text("ارجع للنهارده") })
                 }
                 Text(summary(ui, planner), Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)

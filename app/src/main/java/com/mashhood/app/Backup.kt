@@ -81,6 +81,20 @@ object Codec {
         samplePages = ((m["samplePages"] as? Number)?.toFloat() ?: 2f).coerceIn(0.25f, 40f), sampleMin = ((m["sampleMin"] as? Number)?.toFloat() ?: 0f).coerceIn(0f, 240f), fixedMin = ((m["fixedMin"] as? Number)?.toFloat() ?: 4f).coerceIn(1f, 30f),
     )
 
+    // ---------- رمضان ----------
+    fun toMap(p: RamadanPlan): Map<String, Any> = mapOf(
+        "year" to p.year, "taraweeh" to p.taraweeh, "khatma" to p.khatma, "finish" to p.finish, "tahajjud" to p.tahajjud, "from" to p.from, "joined" to p.joined, "actual" to p.actual,
+    )
+
+    fun ramadan(m: Map<String, Any?>): RamadanPlan? {
+        fun i(k: String, d: Int) = (m[k] as? Number)?.toInt() ?: d
+        val y = i("year", 0); if (y !in 1440..1500) return null
+        return RamadanPlan(
+            y, i("taraweeh", 8).coerceIn(0, 40), m["khatma"] != false, i("finish", 0).let { if (it in 10..30) it else 0 }, i("tahajjud", 0).coerceIn(0, 40), i("from", 21).coerceIn(1, 30), m["joined"] == true,
+            (m["actual"] as? Map<*, *>).orEmpty().mapNotNull { (k, v) -> (k as? String)?.let { a -> (v as? Number)?.toInt()?.takeIf { it in -1..6236 }?.let { a to it } } }.toMap(),
+        )
+    }
+
     fun export(entries: List<Entry>): String = JSONObject()
         .put("app", "mashhood").put("v", 1)
         .put("entries", JSONArray(entries.map { JSONObject(toMap(it)).put("id", it.id) }))

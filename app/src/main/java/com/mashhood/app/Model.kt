@@ -4,10 +4,12 @@ import java.time.LocalDate
 import java.util.UUID
 
 enum class Prayer(val id: String, val label: String) {
-    FAJR("fajr", "الفجر"), MAGHRIB("maghrib", "المغرب"), ISHA("isha", "العشاء"), ANY("any", "أي صلاة");
+    FAJR("fajr", "الفجر"), MAGHRIB("maghrib", "المغرب"), ISHA("isha", "العشاء"),
+    TARAWEEH("taraweeh", "التراويح"), TAHAJJUD("tahajjud", "التهجد"), ANY("any", "أي صلاة");
 
     companion object {
         val daily = listOf(FAJR, MAGHRIB, ISHA)
+        val ramadan = listOf(TARAWEEH, TAHAJJUD)
         fun of(id: String?) = entries.firstOrNull { it.id == id } ?: ANY
     }
 }
@@ -74,7 +76,7 @@ fun Entry.title(q: Quran): String {
 
 /** التاريخ الهجري للصلاة: المغرب والعشاء تبع ليلة اليوم اللي بعده */
 fun Entry.hijri(shift: Int): String = day?.let {
-    if (prayer == Prayer.MAGHRIB || prayer == Prayer.ISHA) "ليلة ${Dates.hijri(it.plusDays(1), shift)}" else Dates.hijri(it, shift)
+    if (prayer != Prayer.FAJR && prayer != Prayer.ANY) "ليلة ${Dates.hijri(it.plusDays(1), shift)}" else Dates.hijri(it, shift)
 }.orEmpty()
 
 /** سطر تفصيل الركعتين، أو null لو لسه ما اتحددش */
