@@ -108,7 +108,7 @@ fun PublisherScreen(email: String = "", onClose: () -> Unit) {
             item { Panel { Text(c.publisher, style = MaterialTheme.typography.titleLarge); Text(c.about, Modifier.padding(top = 2.dp), color = dim, style = MaterialTheme.typography.bodyLarge) } }
             item {
                 Button({ feedback = true }, Modifier.fillMaxWidth()) { Text("ابعت رأيك أو مشكلة") }
-                Text("بنعدّ أرقام استخدام من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", Modifier.padding(top = 6.dp), color = dim, style = MaterialTheme.typography.bodySmall)
+                Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", Modifier.padding(top = 6.dp), color = dim, style = MaterialTheme.typography.bodySmall)
             }
             item { Text("تطبيقاتنا التانية", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
             items(c.others(ctx.packageName), { it.id }) { app ->

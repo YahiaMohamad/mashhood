@@ -32,7 +32,7 @@ class InsiderTest {
         val (method, url, body) = sent.single()
         assertEquals("PATCH", method); assertTrue(url, Regex(".*/documents/usage/mashhood_\\d{4}-\\d{2}-\\d{2}_u1$").matches(url))
         val f = fields(body)
-        assertEquals(setOf("app", "date", "uid", "user", "version", "seconds", "active", "screens", "counts", "updatedAt"), f.keys().asSequence().toSet())
+        assertEquals(setOf("app", "date", "uid", "user", "version", "seconds", "active", "screens", "counts", "updatedAt", "did", "device"), f.keys().asSequence().toSet())
         assertEquals("mashhood", f.getJSONObject("app").getString("stringValue"))
         assertTrue(f.getJSONObject("active").getBoolean("booleanValue"))
         val hash = java.security.MessageDigest.getInstance("SHA-256").digest("yahia-insider:imam@example.com".toByteArray()).joinToString("") { "%02x".format(it) }
@@ -40,6 +40,18 @@ class InsiderTest {
         assertFalse(body, "Example" in body || "@" in body)
         Insider.sendNow(); assertEquals("مفيش جديد، مايتبعتش تاني", 1, sent.size)
         Insider.stop()
+    }
+
+    /** القواعد القديمة بترفض الحقول الجديدة، والأرقام لازم توصل برضه */
+    @Test fun oldRulesStillGetTheNumbers() = runBlocking {
+        Insider.count("family_tap"); answer = 403; Insider.sendNow()
+        assertEquals(2, sent.size)
+        assertTrue(fields(sent[0].third).has("did")); assertFalse(fields(sent[1].third).has("did")); assertFalse(fields(sent[1].third).has("device"))
+    }
+
+    @Test fun phoneIdStaysTheSame() {
+        val id = FamilyId.get(ctx)
+        assertTrue(id, Regex("[0-9a-f]{32}").matches(id)); assertEquals(id, FamilyId.get(ctx))
     }
 
     @Test fun feedbackWaitsForTheNet() = runBlocking {
