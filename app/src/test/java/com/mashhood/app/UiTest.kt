@@ -236,7 +236,7 @@ class UiTest {
         fake.saved.single().run { assertEquals(25, stop); assertEquals(22, r2From); assertEquals("2026-12-23", date); assertEquals(Prayer.FAJR, prayer) }
     }
 
-    @Test fun prayerView() { show(ui { copy(fonts = 604) }); rule.onNodeWithText("وضع الصلاة").performScrollTo().performClick(); shot("49-prayer"); rule.onNodeWithText("افتحه في المصحف").performClick(); rule.onNodeWithTag("panel").assertExists() }
+    @Test fun prayerView() { show(ui { copy(fonts = 604) }); rule.onNodeWithText("وضع الصلاة").performScrollTo().performClick(); shot("49-prayer"); rule.onNodeWithText("افتحه في المصحف").performClick(); rule.onNodeWithTag("view").assertExists() }
 
     @Test fun backlogInMushafOrder() {
         show(ui(), Tab.BACKLOG)
@@ -390,5 +390,21 @@ class UiTest {
         rule.onNodeWithText("ابعت رأيك أو مشكلة").performClick(); rule.onNodeWithText("ابعت").assertIsNotEnabled()
         rule.onNode(hasSetTextAction() and hasText("إيه اللي حصل؟")).performTextInput("الصفحة مش ظاهرة"); shot("98-feedback")
         rule.onNodeWithText("ابعت").performClick(); rule.onNodeWithText("وصلنا، شكرًا").assertExists()
+    }
+
+    // ---------- الدوسة تقرا، مش تعدّل ----------
+    @Test fun tapReadsInMushaf() {
+        show(ui { copy(fonts = 604) }, Tab.CALENDAR)
+        rule.onNodeWithTag("tray/j").performScrollTo().performClick()
+        rule.onNodeWithTag("view").assertExists(); rule.onNodeWithTag("panel").assertDoesNotExist(); shot("99-view")
+        // «اقفل» يرجّع للكالندر
+        rule.onNodeWithContentDescription("اقفل المقطع").performClick(); rule.onNodeWithTag("week").assertExists()
+        rule.onNodeWithTag("tray/j").performScrollTo().performClick(); rule.onNodeWithText("عدّل").performClick(); rule.onNodeWithText("احفظ").assertExists()
+    }
+    @Test fun tapInBacklogListReads() {
+        show(ui { copy(fonts = 604) }, Tab.BACKLOG)
+        val e = ui().entries.filter { it.status == Status.BACKLOG && it.complete }.inMushafOrder(q).first()
+        rule.onAllNodesWithText(e.title(q)).onFirst().performClick()
+        rule.onNodeWithTag("view").assertExists(); rule.onNodeWithText("احفظ").assertDoesNotExist()
     }
 }

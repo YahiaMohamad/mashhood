@@ -117,7 +117,10 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     val ms = remember { MushafState(ui.page) }
     var praying by remember { mutableStateOf<Entry?>(null) }
     var looking by remember { mutableStateOf<Entry?>(null) }
-    fun toMushaf(e: Entry) { ms.open(e, q); praying = null; tab = Tab.MUSHAF }
+    // القراية من المصحف، و«اقفل» أو الرجوع يرجّعك للشاشة اللي كنت فيها
+    fun toMushaf(e: Entry) { val from = if (tab == Tab.MUSHAF) Tab.HOME else tab; ms.read(e, q) { tab = from }; praying = null; tab = Tab.MUSHAF }
+    // كل تاب يفتكر مكانه (الأسبوع، ومكان التمرير) لما ترجعله
+    val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var hadiths by rememberSaveable { mutableStateOf(false) }
     var publisher by rememberSaveable { mutableStateOf(false) }
     var ramadan by rememberSaveable { mutableStateOf(false) }
@@ -178,20 +181,20 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
         },
         bottomBar = {
             NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
-                for (t in Tab.entries) if (t != Tab.SETTINGS) NavigationBarItem(tab == t, { tab = t }, { t.icon?.let { Icon(it, null) } ?: Icon(painterResource(R.drawable.ic_book), null) }, label = { Text(if (t == Tab.BACKLOG && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380) "الانتظار" else t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) })
+                for (t in Tab.entries) if (t != Tab.SETTINGS) NavigationBarItem(tab == t, { ms.view = null; tab = t }, { t.icon?.let { Icon(it, null) } ?: Icon(painterResource(R.drawable.ic_book), null) }, label = { Text(if (t == Tab.BACKLOG && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 380) "الانتظار" else t.label, maxLines = 1, style = MaterialTheme.typography.labelSmall) })
             }
         },
     ) { pad ->
         Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), Alignment.TopCenter) {
             val w = Modifier.widthIn(max = 640.dp).fillMaxSize()
-            when (tab) {
+            saved.SaveableStateProvider(tab) { when (tab) {
                 Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { tab = Tab.SETTINGS }, { praying = it }, ::toMushaf, { mosque = it to false }, { ramadan = true }, { hadiths = true }, w)
                 Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, ::toMushaf, { praying = it }, { ramadan = true }, w)
-                Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w)
+                Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w, onPray = { praying = it })
                 Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
                 Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, ::toMushaf, w)
                 Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, { publisher = true }, { hadiths = true }, mushaf?.text, w)
-            }
+            } }
         }
     }
     looking?.let { x ->

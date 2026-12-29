@@ -143,7 +143,7 @@ fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, ed
                     }
                 }
             }
-            if (!month) BacklogTray(ui, q, drag, ::drop)
+            if (!month) BacklogTray(ui, q, drag, ::drop, onMushaf)
         }
         drag.entry?.let { e ->
             val p = drag.at - rootAt
@@ -292,16 +292,16 @@ private fun SlotRow(
 }
 
 @Composable
-private fun BacklogTray(ui: UiState, q: Quran, drag: Drag, onDrop: (Entry, Planner.Slot) -> Unit) {
+private fun BacklogTray(ui: UiState, q: Quran, drag: Drag, onDrop: (Entry, Planner.Slot) -> Unit, onRead: (Entry) -> Unit) {
     val back = ui.entries.filter { it.status == Status.BACKLOG }.inMushafOrder(q)
     if (back.isEmpty()) return
     Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer).padding(vertical = 8.dp)) {
-        Text("قايمة الانتظار: دوس مطوّل على المقطع واسحبه للخانة", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
+        Text("دوس تقرا المقطع في المصحف، ودوس مطوّل واسحبه للخانة", Modifier.padding(horizontal = 16.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(back, { it.id }) { e ->
                 val c = e.prayer.color(); val held = drag.entry?.id == e.id
                 Column(
-                    Modifier.testTag("tray/${e.id}").draggable(e, drag, onDrop).clip(MaterialTheme.shapes.small)
+                    Modifier.testTag("tray/${e.id}").draggable(e, drag, onDrop).clip(MaterialTheme.shapes.small).clickable { onRead(e) }
                         .background(c.copy(alpha = if (held) 0.04f else 0.12f)).padding(horizontal = 12.dp, vertical = 7.dp),
                 ) {
                     Text(e.title(q), style = MaterialTheme.typography.titleSmall, maxLines = 1)

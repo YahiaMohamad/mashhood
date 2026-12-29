@@ -155,9 +155,14 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
         } else {
             item { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Section("الجاي") }; TextButton(openCalendar) { Text("افتح الكالندر") } } }
             items(next.take(9), { it.id }) { e ->
-                Panel(onClick = { edit(e) }) {
-                    Text("${Dates.relative(e.day!!, t)}، ${e.prayer.label}", color = e.prayer.color(), style = MaterialTheme.typography.labelLarge)
-                    EntryBody(e, q)
+                Panel(onClick = { onMushaf(e) }) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${Dates.relative(e.day!!, t)}، ${e.prayer.label}", color = e.prayer.color(), style = MaterialTheme.typography.labelLarge)
+                            EntryBody(e, q)
+                        }
+                        EntryMenu(e, actions, { edit(e) }, onMushaf = { onMushaf(e) })
+                    }
                 }
             }
         }
@@ -192,7 +197,7 @@ private fun PrayerPanel(p: Prayer, list: List<Entry>, ui: UiState, q: Quran, pla
         }
         for (e in list) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                EntryBody(e, q, Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable { edit(e) }.padding(vertical = 4.dp))
+                EntryBody(e, q, Modifier.weight(1f).clip(MaterialTheme.shapes.small).clickable { onMushaf(e) }.padding(vertical = 4.dp))
                 EntryMenu(e, actions, { edit(e) }, onMushaf = { onMushaf(e) })
             }
             if (e.status == Status.PLANNED) planner.slotOf(e)?.let { s ->
@@ -247,7 +252,7 @@ fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (
         if (list.isEmpty()) item { Empty("لسه مفيش قراءة متسجلة هنا. سجّل أول واحدة من الزرار اللي تحت.") }
         items(list, { it.id }) { e ->
             val d = e.day!!
-            Panel(onClick = { edit(e) }) {
+            Panel(onClick = { onMushaf(e) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.width(66.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(Dates.weekday(d), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -309,7 +314,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
             }
         }
         items(part, { it.id }) { e ->
-            Panel(onClick = { edit(e) }) {
+            Panel(onClick = { onMushaf(e) }) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     EntryBody(e, q, Modifier.weight(1f), showPrayer = filter == "all" || filter == "saved")
                     if (e.status == Status.SAVED) EntryMenu(e, actions, { edit(e) }, copy = { toBacklog(it, actions) }, onMushaf = { onMushaf(e) })
