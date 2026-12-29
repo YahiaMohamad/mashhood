@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -28,14 +29,19 @@ class Updater(private val context: Context) {
         finally { c.disconnect() }
     }
 
-    suspend fun download(r: Release, onProgress: (Float) -> Unit): File = withContext(Dispatchers.IO) {
+    suspend fun download(r: Release, onProgress: (Float) -> Unit): File {
         val dir = File(context.cacheDir, "updates").apply { mkdirs(); listFiles()?.forEach { it.delete() } }
-        val out = File(dir, "mashhood-${r.build}.apk")
+        return File(dir, "mashhood-${r.build}.apk").also { save(r.url, r.sha256, r.size, it, onProgress) }
+    }
+
+    /** ينزّل الملف ويتأكد من بصمته. لو أي حاجة غلط مايسيبش ملف وراه. ده نفسه اللي بينزّل تطبيقاتنا التانية. */
+    suspend fun save(url: String, sha256: String, size: Long, out: File, onProgress: (Float) -> Unit): Unit = withContext(Dispatchers.IO) {
         val sha = MessageDigest.getInstance("SHA-256")
-        val c = open(r.url)
+        var ok = false
         try {
-            val total = c.contentLengthLong.takeIf { it > 0 } ?: r.size
-            c.inputStream.use { input ->
+            val (stream, length) = source(url)
+            val total = length.takeIf { it > 0 } ?: size
+            stream.use { input ->
                 out.outputStream().use { o ->
                     val buf = ByteArray(64 * 1024); var done = 0L; var last = 0f
                     while (true) {
@@ -46,11 +52,13 @@ class Updater(private val context: Context) {
                     }
                 }
             }
-        } finally { c.disconnect() }
-        val got = sha.digest().joinToString("") { "%02x".format(it) }
-        if (!got.equals(r.sha256, ignoreCase = true)) { out.delete(); throw IOException("bad file") }
-        out
+            if (!sha.digest().joinToString("") { "%02x".format(it) }.equals(sha256, ignoreCase = true)) throw IOException("bad file")
+            ok = true
+        } finally { if (!ok) out.delete() }
     }
+
+    /** (الملف، حجمه). الاختبارات بتغيّره. */
+    var source: (String) -> Pair<InputStream, Long> = { url -> open(url).let { c -> c.inputStream to c.contentLengthLong } }
 
     fun canInstall(): Boolean = context.packageManager.canRequestPackageInstalls()
 

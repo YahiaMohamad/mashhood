@@ -11,7 +11,7 @@
         <package android:name="com.tathbeet.app" />
         <package android:name="com.salahpath.app.adhan" />
         <package android:name="com.salahpath.app.azkar" />
-        <package android:name="com.mithqal.app"/>
+        <package android:name="com.mithqal.app" />
     </queries>
 
     <application

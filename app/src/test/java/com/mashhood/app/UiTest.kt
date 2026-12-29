@@ -356,6 +356,20 @@ class UiTest {
         rule.onNodeWithText("ميقات").assertExists(); rule.onNodeWithText("رفيق الإمام").assertDoesNotExist(); rule.onNodeWithContentDescription("اقفل").performClick(); rule.onNodeWithTag("settings").assertExists()
     }
 
+    @Test fun familyButtons() {
+        val app = org.robolectric.RuntimeEnvironment.getApplication(); Family.online = false
+        File(app.cacheDir, "catalog").mkdirs()
+        fun v(c: Int) = """{"versionCode":$c,"versionName":"1","url":"https://github.com/YahiaMohamad/x/releases/download/a/x.apk","sha256":"ab","size":1}"""
+        File(app.cacheDir, "catalog/versions.json").writeText("""{"com.tathbeet.app":${v(9)},"com.salahpath.app.adhan":${v(2)},"com.salahpath.app.azkar":${v(3)}}""")
+        for ((id, code) in listOf("com.tathbeet.app" to 1, "com.salahpath.app.adhan" to 2))
+            org.robolectric.Shadows.shadowOf(app.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = id; @Suppress("DEPRECATION") run { versionCode = code } })
+        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("عن الناشر وتطبيقاتنا")); rule.onNodeWithText("عن الناشر وتطبيقاتنا").performClick()
+        val list = rule.onNode(hasScrollToNodeAction())
+        list.performScrollToNode(hasTestTag("get/com.tathbeet.app")); rule.onNodeWithTag("get/com.tathbeet.app").assertTextEquals("حدّث"); shot("84-update")
+        list.performScrollToNode(hasTestTag("get/com.salahpath.app.adhan")); rule.onNodeWithTag("get/com.salahpath.app.adhan").assertTextEquals("افتح")
+        list.performScrollToNode(hasTestTag("get/com.salahpath.app.azkar")); rule.onNodeWithTag("get/com.salahpath.app.azkar").assertTextEquals("نزّل")
+    }
+
     // ---------- صور الكتالوج: بيانات عامة، مش بيانات حد ----------
     private val show = listOf(
         x("p1", Prayer.FAJR, Status.PLANNED, "2026-12-23", 50, 1, 45, 30), x("p2", Prayer.MAGHRIB, Status.PLANNED, "2026-12-23", 87, 1, 19, short = 112), x("p3", Prayer.ISHA, Status.PLANNED, "2026-12-23", 36, 1, 27, 17),

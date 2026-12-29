@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -71,6 +73,10 @@ object Family {
 
     suspend fun refresh(c: Context): Catalog? = withContext(Dispatchers.IO) { runCatching { val b = download("apps.json"); parse(String(b)).also { save(c, "apps.json", b) } }.getOrNull() }
 
+    fun versionsLocal(c: Context): Map<String, AppVersion> = runCatching { FamilyInstall.parse(cached(c, "versions.json").readText()) }.getOrDefault(emptyMap())
+
+    suspend fun versions(c: Context): Map<String, AppVersion>? = withContext(Dispatchers.IO) { runCatching { val b = download("versions.json"); FamilyInstall.parse(String(b)).also { save(c, "versions.json", b) } }.getOrNull() }
+
     suspend fun image(c: Context, path: String): ImageBitmap? = withContext(Dispatchers.IO) {
         if (path.isBlank() || ".." in path) return@withContext null
         val f = cached(c, path); val fresh = f.exists() && System.currentTimeMillis() - f.lastModified() < WEEK_MS
@@ -96,6 +102,10 @@ fun PublisherScreen(email: String = "", onClose: () -> Unit) {
     if (feedback) { FeedbackScreen(email) { feedback = false }; return }
     val ctx = LocalContext.current; val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val catalog by produceState(Family.local(ctx)) { Family.refresh(ctx)?.let { value = it } }
+    val versions by produceState(Family.versionsLocal(ctx)) { Family.versions(ctx)?.let { value = it } }
+    // بعد التثبيت أو الإذن، حالة الزرار تتقري من جديد
+    var resumed by remember { mutableIntStateOf(0) }
+    LifecycleResumeEffect(Unit) { resumed++; FamilyInstall.resume(ctx); onPauseOrDispose {} }
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing, containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -121,10 +131,33 @@ fun PublisherScreen(email: String = "", onClose: () -> Unit) {
                     if (app.screenshots.isNotEmpty()) Row(Modifier.padding(top = 10.dp).horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) {
                         for (s in app.screenshots) CatalogImage(s, Modifier.height(260.dp).clip(MaterialTheme.shapes.medium))
                     }
-                    val launch = ctx.packageManager.getLaunchIntentForPackage(app.id)
-                    Button({ Insider.count("family_tap"); runCatching { ctx.startActivity((launch ?: Intent(Intent.ACTION_VIEW, Uri.parse(app.apk))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }, Modifier.fillMaxWidth().padding(top = 10.dp)) { Text(if (launch != null) "افتح" else "نزّل") }
+                    val installed = remember(app.id, resumed) { FamilyInstall.installed(ctx, app.id) }
+                    FamilyButton(app, installed, versions[app.id])
                 }
             }
         }
     }
+}
+
+@Composable
+fun FamilyButton(app: FamilyApp, installed: Long?, latest: AppVersion?) {
+    val ctx = LocalContext.current
+    val progress = FamilyInstall.progress[app.id]
+    val state = FamilyInstall.state(installed, latest)
+    fun go(intent: Intent?) { runCatching { ctx.startActivity(intent!!.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+    fun open() { Insider.count("family_tap"); go(ctx.packageManager.getLaunchIntentForPackage(app.id)) }
+    Button({
+        when {
+            state == CardState.OPEN -> open()
+            latest != null -> { Insider.count("family_tap"); FamilyInstall.start(ctx, app.id, latest) }
+            // لسه مافيش بصمة للتطبيق ده: الرابط زي الأول
+            else -> { Insider.count("family_tap"); go(Intent(Intent.ACTION_VIEW, Uri.parse(app.apk))) }
+        }
+    }, Modifier.fillMaxWidth().padding(top = 10.dp).testTag("get/${app.id}"), enabled = progress == null) {
+        Text(if (progress != null) "بينزل ${ar((progress * 100).toInt())}٪" else when (state) { CardState.GET -> "نزّل"; CardState.UPDATE -> "حدّث"; CardState.OPEN -> "افتح" })
+    }
+    if (progress != null) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth().padding(top = 6.dp))
+    else if (FamilyInstall.failed[app.id] == true) Text("التنزيل ماكملش. جرّب تاني", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+    else if (app.id in FamilyInstall.waiting) Text("اسمح لمشهود بتثبيت التطبيقات، وارجع هنا", style = MaterialTheme.typography.bodySmall)
+    if (state == CardState.UPDATE && progress == null) TextButton({ open() }, Modifier.fillMaxWidth()) { Text("افتح") }
 }

@@ -32,7 +32,7 @@ class LocalStoreTest {
     }
 
     @Test fun catalog() {
-        val c = Family.parse(File("src/main/assets/catalog/apps.json").readText()); assertEquals(4, c.apps.size); val o = c.others("com.mashhood.app"); assertEquals(3, o.size); assertTrue(o.none { it.name == "مشهود" })
+        val c = Family.parse(File("src/main/assets/catalog/apps.json").readText()); assertEquals(5, c.apps.size); val o = c.others("com.mashhood.app"); assertEquals(4, o.size); assertTrue(o.none { it.name == "مشهود" })
         for (a in o) assertTrue(File("src/main/assets/catalog/${a.icon}").exists())
         val man = File("src/main/AndroidManifest.xml").readText(); for (a in o) assertTrue(a.id, "<package android:name=\"${a.id}\" />" in man)
     }
