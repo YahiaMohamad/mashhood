@@ -31,21 +31,21 @@ val Plex = FontFamily(
 )
 
 private val Light = lightColorScheme(
-    primary = Color(0xFF1D5FC4), onPrimary = Color.White, primaryContainer = Color(0xFFDCE8FB), onPrimaryContainer = Color(0xFF0C3A80),
-    secondary = Color(0xFF4A5A75), onSecondary = Color.White, secondaryContainer = Color(0xFFDCE8FB), onSecondaryContainer = Color(0xFF0C3A80),
-    background = Color(0xFFF4F7FC), onBackground = Color(0xFF172033), surface = Color(0xFFF4F7FC), onSurface = Color(0xFF172033),
-    surfaceVariant = Color(0xFFE6ECF6), onSurfaceVariant = Color(0xFF51607A), outline = Color(0xFF8391AA), outlineVariant = Color(0xFFD5DDEA),
+    primary = Color(0xFF1B6B55), onPrimary = Color.White, primaryContainer = Color(0xFFD6EDE3), onPrimaryContainer = Color(0xFF0B4232),
+    secondary = Color(0xFF4A6B5E), onSecondary = Color.White, secondaryContainer = Color(0xFFD6EDE3), onSecondaryContainer = Color(0xFF0B4232),
+    background = Color(0xFFF5F9F6), onBackground = Color(0xFF16241F), surface = Color(0xFFF5F9F6), onSurface = Color(0xFF16241F),
+    surfaceVariant = Color(0xFFE5EFEA), onSurfaceVariant = Color(0xFF4F635B), outline = Color(0xFF81968D), outlineVariant = Color(0xFFD3E0D9),
     surfaceContainerLowest = Color.White, surfaceContainerLow = Color.White, surfaceContainer = Color.White,
-    surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE6ECF6),
+    surfaceContainerHigh = Color.White, surfaceContainerHighest = Color(0xFFE5EFEA),
     error = Color(0xFFB3261E), errorContainer = Color(0xFFFBE4E1), onErrorContainer = Color(0xFF7A1610),
 )
 private val Dark = darkColorScheme(
-    primary = Color(0xFF8DB8F7), onPrimary = Color(0xFF07295C), primaryContainer = Color(0xFF1C3C6E), onPrimaryContainer = Color(0xFFD7E6FE),
-    secondary = Color(0xFFB5C3DB), onSecondary = Color(0xFF1D2A40), secondaryContainer = Color(0xFF1C3C6E), onSecondaryContainer = Color(0xFFD7E6FE),
-    background = Color(0xFF0E1420), onBackground = Color(0xFFE5EAF4), surface = Color(0xFF0E1420), onSurface = Color(0xFFE5EAF4),
-    surfaceVariant = Color(0xFF263147), onSurfaceVariant = Color(0xFFA9B6CD), outline = Color(0xFF7584A0), outlineVariant = Color(0xFF2B374E),
-    surfaceContainerLowest = Color(0xFF172032), surfaceContainerLow = Color(0xFF172032), surfaceContainer = Color(0xFF172032),
-    surfaceContainerHigh = Color(0xFF1C273C), surfaceContainerHighest = Color(0xFF263147),
+    primary = Color(0xFF86D3B8), onPrimary = Color(0xFF06352A), primaryContainer = Color(0xFF1C4A3D), onPrimaryContainer = Color(0xFFD3F0E5),
+    secondary = Color(0xFFB3CCC1), onSecondary = Color(0xFF1B302A), secondaryContainer = Color(0xFF1C4A3D), onSecondaryContainer = Color(0xFFD3F0E5),
+    background = Color(0xFF0E1613), onBackground = Color(0xFFE4EFEA), surface = Color(0xFF0E1613), onSurface = Color(0xFFE4EFEA),
+    surfaceVariant = Color(0xFF26372F), onSurfaceVariant = Color(0xFFA8BFB5), outline = Color(0xFF718A80), outlineVariant = Color(0xFF2A3D34),
+    surfaceContainerLowest = Color(0xFF17221E), surfaceContainerLow = Color(0xFF17221E), surfaceContainer = Color(0xFF17221E),
+    surfaceContainerHigh = Color(0xFF1C2A25), surfaceContainerHighest = Color(0xFF26372F),
     error = Color(0xFFF2B8B5), errorContainer = Color(0xFF5C1D19), onErrorContainer = Color(0xFFFADAD7),
 )
 
