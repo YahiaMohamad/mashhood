@@ -1,5 +1,7 @@
 package com.mashhood.app
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import android.content.Context
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -175,7 +177,7 @@ class UiTest {
     }
 
     @Test fun settingsOccasions() {
-        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("مقطع من الكهف")); rule.waitForIdle(); rule.onNodeWithText("مقطع من الكهف").performClick(); shot("26-occasions")
+        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("المواسم والمناسبات والتاريخ الهجري")); rule.onNodeWithText("المواسم والمناسبات والتاريخ الهجري").performClick(); rule.waitForIdle(); rule.onNodeWithText("مقطع من الكهف").performClick(); shot("26-occasions")
         assertEquals(18, fake.settings.single().friday)
     }
 
@@ -342,18 +344,18 @@ class UiTest {
     private fun guest(list: List<Entry> = demo) = UiState(cloud = CloudState(list, fromCache = false, guest = true), now = today.atTime(10, 0), theme = ThemeMode.LIGHT)
     /** كل التابات شغالة من غير حساب */
     @Test fun guestUsesEverything() {
-        show(guest()); shot("81-guest-home"); rule.onNodeWithText("على الموبايل بس").assertExists()
-        for (t in listOf("الكالندر", "المصحف", "قايمة الانتظار", "السجل")) { rule.onAllNodesWithText(t).onLast().performClick(); rule.waitForIdle() }
+        show(guest()); shot("81-guest-home"); rule.onNodeWithText("على الموبايل بس").assertDoesNotExist()
+        for (t in listOf("الكالندر", "المصحف", "الانتظار", "السجل")) { rule.onAllNodesWithText(t).onLast().performClick(); rule.waitForIdle() }
         rule.onNodeWithContentDescription("سجّل قراءة").performClick(); rule.onNode(hasSetTextAction()).performTextInput("القيامه"); rule.onNodeWithText("القيامة").performClick(); rule.onNodeWithText("احفظ").performClick(); assertEquals(75, fake.saved.single().surah)
     }
     @Test fun guestSettings() {
-        show(guest(), Tab.SETTINGS); shot("82-guest-settings"); rule.onNodeWithText("ادخل بحساب جوجل").performClick(); assertEquals(1, fake.signIns)
+        show(guest(), Tab.SETTINGS); shot("82-guest-settings"); rule.onNodeWithTag("settings").performScrollToNode(hasText("ادخل بحساب جوجل")); rule.onNodeWithText("ادخل بحساب جوجل").performClick(); assertEquals(1, fake.signIns)
         rule.onNodeWithTag("settings").performScrollToNode(hasText("محتاج تدخل بحساب جوجل الأول", substring = true)); rule.onNodeWithText("اربط تثبيت").assertDoesNotExist(); rule.onNodeWithText("اخرج من الحساب").assertDoesNotExist()
     }
     @Test fun publisher() {
-        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("عن الناشر وتطبيقاتنا")); rule.waitForIdle(); rule.onNodeWithText("عن الناشر وتطبيقاتنا").performClick()
+        show(ui(), Tab.SETTINGS); rule.onNodeWithText("تطبيقاتنا").performClick()
         rule.waitUntil(5000) { rule.onAllNodesWithText("تثبيت الحفظ").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(400); shot("83-publisher")
-        rule.onNodeWithText("ميقات").assertExists(); rule.onNodeWithText("رفيق الإمام").assertDoesNotExist(); rule.onNodeWithContentDescription("اقفل").performClick(); rule.onNodeWithTag("settings").assertExists()
+        rule.onNodeWithText("ميقات").assertExists(); rule.onNodeWithText("رفيق الإمام").assertDoesNotExist(); rule.onNodeWithContentDescription("رجوع").performClick(); rule.onNodeWithTag("settings").assertExists()
     }
 
     @Test fun familyButtons() {
@@ -363,7 +365,7 @@ class UiTest {
         File(app.cacheDir, "catalog/versions.json").writeText("""{"com.tathbeet.app":${v(9)},"com.salahpath.app.adhan":${v(2)},"com.salahpath.app.azkar":${v(3)}}""")
         for ((id, code) in listOf("com.tathbeet.app" to 1, "com.salahpath.app.adhan" to 2))
             org.robolectric.Shadows.shadowOf(app.packageManager).installPackage(android.content.pm.PackageInfo().apply { packageName = id; @Suppress("DEPRECATION") run { versionCode = code } })
-        show(ui(), Tab.SETTINGS); rule.onNodeWithTag("settings").performScrollToNode(hasText("عن الناشر وتطبيقاتنا")); rule.onNodeWithText("عن الناشر وتطبيقاتنا").performClick()
+        show(ui(), Tab.SETTINGS); rule.onNodeWithText("تطبيقاتنا").performClick()
         val list = rule.onNode(hasScrollToNodeAction())
         list.performScrollToNode(hasTestTag("get/com.tathbeet.app")); rule.onNodeWithTag("get/com.tathbeet.app").assertTextEquals("حدّث"); shot("84-update")
         list.performScrollToNode(hasTestTag("get/com.salahpath.app.adhan")); rule.onNodeWithTag("get/com.salahpath.app.adhan").assertTextEquals("افتح")
@@ -399,12 +401,51 @@ class UiTest {
     @Test fun feedbackFromPublisher() {
         Family.online = false; Insider.live = false; Insider.init(org.robolectric.RuntimeEnvironment.getApplication())
         show(ui()); rule.onNodeWithContentDescription("الإعدادات").performClick()
-        rule.onNodeWithTag("settings").performScrollToNode(hasText("عن الناشر وتطبيقاتنا")); rule.onNodeWithText("عن الناشر وتطبيقاتنا").performClick()
-        rule.onNodeWithText("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.").assertExists(); shot("97-publisher")
-        rule.onNodeWithText("ابعت رأيك أو مشكلة").performClick(); rule.onNodeWithText("ابعت").assertIsNotEnabled()
-        rule.onNode(hasSetTextAction() and hasText("إيه اللي حصل؟")).performTextInput("الصفحة مش ظاهرة"); shot("98-feedback")
-        rule.onNodeWithText("ابعت").performClick(); rule.onNodeWithText("وصلنا، شكرًا").assertExists()
+        rule.onNodeWithText("تطبيقاتنا").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("تثبيت الحفظ").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.")); shot("97-publisher")
+        rule.onNodeWithContentDescription("ابعت رأيك أو مشكلة").performClick(); rule.onNodeWithText("ابعت").assertIsNotEnabled()
+        rule.onNode(hasSetTextAction() and hasText("إيه اللي حصل؟")).performTextInput("الصفحة مش ظاهرة")
+        rule.onNodeWithText("ضيف صورة الشاشة اللي كنت فيها").performScrollTo().performClick(); rule.onNodeWithContentDescription("شيل الصورة").assertExists(); shot("98-feedback")
+        rule.onNodeWithText("ابعت").performScrollTo().performClick(); rule.waitForIdle()
+        assertEquals("وصلنا، شكرًا", org.robolectric.shadows.ShadowToast.getTextOfLatestToast())
+        // رجع لنفس الصفحة
+        rule.onNodeWithText("إيه اللي حصل؟").assertDoesNotExist(); rule.onNodeWithText("تطبيقاتنا").assertExists()
     }
+
+    // ---------- الواجهة الموحّدة (family-ui.md) ----------
+    /** 💬 و⚙️ في الخمس أقسام، والإعدادات صفحة بترجع لنفس القسم */
+    @Test fun barOnEverySection() {
+        show(ui { copy(fonts = 604) })
+        for ((i, t) in listOf("الرئيسية", "الكالندر", "المصحف", "الانتظار", "السجل").withIndex()) {
+            rule.onAllNodesWithText(t).onLast().performClick(); rule.waitForIdle()
+            rule.onNodeWithContentDescription("ابعت رأيك أو مشكلة").assertExists()
+            shot("u$i-tab")
+            rule.onNodeWithContentDescription("الإعدادات").performClick(); rule.waitForIdle()
+            rule.onNodeWithTag("settings").assertExists(); rule.onNodeWithText("السجل").assertDoesNotExist()
+            rule.onNodeWithText("ابعت رأيك").assertIsDisplayed(); rule.onNodeWithText("تطبيقاتنا").assertIsDisplayed()
+            rule.onNodeWithContentDescription("الإعدادات").assertDoesNotExist()
+            rule.onNodeWithContentDescription("رجوع").performClick(); rule.waitForIdle()
+            rule.onNodeWithTag("settings").assertDoesNotExist()
+        }
+    }
+
+    @Test fun downloadStates() {
+        var s by androidx.compose.runtime.mutableStateOf(ui { copy(fonts = 0) })
+        rule.setContent { MashhoodRoot(s, q, fake, Tab.SETTINGS, null, source) }
+        fun at(text: String) = rule.onNodeWithTag("settings").performScrollToNode(hasText(text))
+        at("نزّل المصحف كله")
+        s = ui { copy(fonts = 420, fontsLoading = true) }; at("٤٢٠ من ٦٠٤"); rule.onNodeWithText("وقّف").assertExists()
+        s = ui { copy(fonts = 420) }; at("نزل ٤٢٠ من ٦٠٤"); rule.onNodeWithText("كمّل").assertExists()
+        s = ui { copy(fonts = 604) }; at("المصحف كله على موبايلك ✓"); rule.onNodeWithText("كمّل").assertDoesNotExist(); rule.onNodeWithText("نزّل المصحف كله").assertDoesNotExist()
+    }
+
+    @Test fun settingsLight() { show(ui { copy(fonts = 420) }, Tab.SETTINGS); shot("u5-settings"); rule.onNodeWithTag("settings").performScrollToNode(hasText("اشرح لي التطبيق")); shot("u6-settings-end") }
+    @Test fun settingsDark() { show(ui(theme = ThemeMode.DARK), Tab.SETTINGS); shot("u7-settings-dark") }
+    @Test @Config(qualifiers = "ar-w360dp-h740dp-xhdpi", fontScale = 2f) fun bigFontHome() { show(ui()); shot("v1-big-home") }
+    @Test @Config(qualifiers = "ar-w360dp-h740dp-xhdpi", fontScale = 2f) fun bigFontSettings() { show(ui(), Tab.SETTINGS); shot("v2-big-settings") }
+    @Test @Config(qualifiers = "ar-w360dp-h740dp-xhdpi", fontScale = 2f) fun bigFontMushaf() { show(ui(), Tab.MUSHAF); shot("v3-big-mushaf") }
+    @Test @Config(qualifiers = "ar-w800dp-h600dp-mdpi") fun wideScreen() { show(ui()); shot("v4-wide") }
 
     // ---------- الدوسة تقرا، مش تعدّل ----------
     @Test fun tapReadsInMushaf() {

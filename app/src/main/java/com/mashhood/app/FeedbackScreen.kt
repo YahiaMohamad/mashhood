@@ -11,6 +11,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -36,22 +37,26 @@ private fun shrink(context: Context, uri: Uri): Pair<Bitmap, String>? = runCatch
     while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1280) sample *= 2
     val options = BitmapFactory.Options().apply { inSampleSize = sample }
     var bitmap = context.contentResolver.openInputStream(uri)!!.use { BitmapFactory.decodeStream(it, null, options) }!!
+    encode(bitmap)
+}.getOrNull()
+
+private fun encode(start: Bitmap): Pair<Bitmap, String>? {
+    var bitmap = start
     var quality = 75
     while (true) {
         val out = ByteArrayOutputStream()
         bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
         val text = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
-        if (text.length <= 700_000) return@runCatching bitmap to text
+        if (text.length <= 700_000) return bitmap to text
         if (quality > 45) quality -= 15
         else bitmap = Bitmap.createScaledBitmap(bitmap, bitmap.width * 3 / 4, bitmap.height * 3 / 4, true)
     }
-    @Suppress("UNREACHABLE_CODE") null
-}.getOrNull()
+}
 
 /** صفحة كاملة مش نافذة: الكيبورد والكلام الطويل بيبقوا أريح */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun FeedbackScreen(accountEmail: String, onClose: () -> Unit) {
+fun FeedbackScreen(accountEmail: String, screen: Bitmap? = null, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -61,24 +66,19 @@ fun FeedbackScreen(accountEmail: String, onClose: () -> Unit) {
     var withEmail by rememberSaveable { mutableStateOf(false) }
     var typedEmail by rememberSaveable { mutableStateOf("") }
     var picture by remember { mutableStateOf<Pair<Bitmap, String>?>(null) }
-    var done by rememberSaveable { mutableStateOf(false) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch { picture = withContext(Dispatchers.IO) { shrink(context, uri) } }
     }
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing, containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar({ Text("ابعت رأيك أو مشكلة", style = MaterialTheme.typography.titleLarge) }, navigationIcon = { IconButton(onClose) { Icon(Icons.Default.Close, "اقفل") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
+            Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)).heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") }
+                Text("ابعت رأيك أو مشكلة", style = MaterialTheme.typography.titleLarge)
+            }
         },
     ) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (done) {
-                Text("وصلنا، شكرًا", style = MaterialTheme.typography.titleLarge)
-                Text("لو مفيش نت دلوقتي، هتتبعت لوحدها أول ما يكون فيه.", color = dim)
-                Button(onClose) { Text("تمام") }
-                return@Column
-            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(type == "problem", { type = "problem" }, { Text("مشكلة") })
                 FilterChip(type == "idea", { type = "idea" }, { Text("اقتراح") })
@@ -87,11 +87,16 @@ fun FeedbackScreen(accountEmail: String, onClose: () -> Unit) {
                 text, { text = it.take(4000) }, Modifier.fillMaxWidth(), minLines = 5,
                 placeholder = { Text(if (type == "problem") "إيه اللي حصل؟" else "نفسك في إيه؟") },
             )
-            picture?.let { (bitmap, _) -> Image(bitmap.asImageBitmap(), "صورة الشاشة", Modifier.heightIn(max = 260.dp)) }
-            TextButton(onClick = {
-                if (picture != null) picture = null
-                else picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            }) { Text(if (picture != null) "شيل الصورة" else "ضيف صورة شاشة") }
+            picture?.let { (bitmap, _) ->
+                Box {
+                    Image(bitmap.asImageBitmap(), "صورة الشاشة", Modifier.heightIn(max = 260.dp))
+                    FilledTonalIconButton({ picture = null }, Modifier.align(Alignment.TopEnd)) { Icon(Icons.Default.Close, "شيل الصورة") }
+                }
+            }
+            if (picture == null) {
+                screen?.let { b -> TextButton({ picture = encode(b) }) { Text("ضيف صورة الشاشة اللي كنت فيها") } }
+                TextButton({ picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }) { Text("ضيف صورة من الموبايل") }
+            }
             if (accountEmail.isNotEmpty()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(withEmail, { withEmail = it })
@@ -104,7 +109,8 @@ fun FeedbackScreen(accountEmail: String, onClose: () -> Unit) {
             Button(enabled = text.isNotBlank(), modifier = Modifier.fillMaxWidth(), onClick = {
                 val email = if (accountEmail.isEmpty()) typedEmail.trim() else if (withEmail) accountEmail else ""
                 Insider.feedback(type, text.trim(), email, picture?.second.orEmpty())
-                done = true
+                android.widget.Toast.makeText(context, "وصلنا، شكرًا", android.widget.Toast.LENGTH_LONG).show()
+                onClose()
             }) { Text("ابعت") }
         }
     }

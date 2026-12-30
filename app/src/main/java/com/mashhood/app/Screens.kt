@@ -35,30 +35,8 @@ fun Panel(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, content:
 }
 
 @Composable
-private fun Header(title: String, sub: String? = null, end: @Composable () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.headlineSmall)
-            sub?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
-        }
-        end()
-    }
-}
-
-@Composable
 private fun Section(text: String) =
     Text(text, Modifier.padding(top = 12.dp, bottom = 2.dp), style = MaterialTheme.typography.titleMedium)
-
-@Composable
-private fun SyncBadge(c: CloudState) {
-    val (t, col) = when {
-        c.guest -> "على الموبايل بس" to MaterialTheme.colorScheme.onSurfaceVariant
-        c.pending > 0 -> "${ar(c.pending)} مستني النت" to Prayer.MAGHRIB.color()
-        c.fromCache -> "من غير نت" to MaterialTheme.colorScheme.onSurfaceVariant
-        else -> "كله مرفوع" to MaterialTheme.colorScheme.primary
-    }
-    Tag(t, col)
-}
 
 /** جسم المقطع: العنوان والتفصيل والخطين */
 @Composable
@@ -118,14 +96,19 @@ fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> 
 
 // ---------- الرئيسية ----------
 @Composable
-fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, openSettings: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, openRamadan: () -> Unit, openHadiths: () -> Unit, modifier: Modifier) {
+fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, openRamadan: () -> Unit, openHadiths: () -> Unit, modifier: Modifier) {
     val t = ui.today
     val planned = ui.entries.filter { it.status == Status.PLANNED && it.day != null }.sortedWith(compareBy({ it.date }, { it.prayer.ordinal }))
     val late = planned.filter { it.day!! < t }
     val next = planned.filter { it.day!! > t }
     val backlog = ui.entries.filter { it.status == Status.BACKLOG }
     LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header(Dates.full(t), Dates.hijriNow(ui.now, ui.settings.hijriShift)) { SyncBadge(ui.cloud); IconButton(openSettings) { Icon(Icons.Default.Settings, "الإعدادات") } } }
+        item {
+            Column(Modifier.padding(top = 4.dp)) {
+                Text(Dates.full(t), style = MaterialTheme.typography.headlineSmall)
+                Text(Dates.hijriNow(ui.now, ui.settings.hijriShift), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
         ui.update?.let { r -> item { UpdateCard(r, ui.updateProgress, actions) } }
         ui.hadithDay.of(ui.hadiths)?.let { h -> item("hadith") { HadithCard(h, { actions.closeHadith() }, openHadiths) } }
         if (late.isNotEmpty()) {
@@ -134,7 +117,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
                 Panel {
                     Text("${e.prayer.label}، ${Dates.relative(e.day!!, t)}", color = e.prayer.color(), style = MaterialTheme.typography.labelLarge)
                     EntryBody(e, q)
-                    Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                    FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
                         Button({ actions.save(e.copy(status = Status.DONE), "اتسجّلت") }) { Text("صليت بيها") }
                         OutlinedButton({ actions.save(e.copy(status = Status.BACKLOG, date = ""), "رجعت لقايمة الانتظار") }) { Text("رجّعها لقايمة الانتظار") }
                     }
@@ -247,7 +230,6 @@ fun LogScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, edit: (
     val done = ui.entries.filter { it.status == Status.DONE && it.day != null }
     val list = done.filter { filter == null || it.prayer == filter }.sortedWith(compareByDescending<Entry> { it.date }.thenByDescending { it.prayer.ordinal }.thenByDescending { it.createdAt })
     LazyColumn(modifier, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header("السجل") }
         item { Chips(listOf<Pair<Prayer?, String>>(null to "الكل ${ar(done.size)}") + (Prayer.daily + Prayer.ramadan.filter { p -> done.any { it.prayer == p } }).map { p -> p to "${p.label} ${ar(done.count { it.prayer == p })}" }, filter) { filter = it } }
         if (list.isEmpty()) item { Empty("لسه مفيش قراءة متسجلة هنا. سجّل أول واحدة من الزرار اللي تحت.") }
         items(list, { it.id }) { e ->
@@ -293,7 +275,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
     val groups = list.groupBy { q.juz(it.surah, it.startAyah(q)) }.toList()
     val rowOf = HashMap<Int, Int>().apply { var i = if (groups.size > 1) 3 else 2; for ((j, l) in groups) { put(j, i); i += l.size + 1 } }
     LazyColumn(modifier, state, contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header("قايمة الانتظار", "اللي ناوي تصلي بيه، بترتيب المصحف") }
+        item { Text("اللي ناوي تصلي بيه، بترتيب المصحف", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium) }
         item {
             Chips(listOf("all" to "الكل ${ar(back.size)}") + (Prayer.daily + Prayer.ramadan.filter { p -> back.any { it.prayer == p } }).map { p -> p.id to "${p.label} ${ar(back.count { it.prayer == p || it.prayer == Prayer.ANY })}" } + ("saved" to "المفضلة ${ar(saved.size)}"), filter) { filter = it }
         }
@@ -320,7 +302,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
                     if (e.status == Status.SAVED) EntryMenu(e, actions, { edit(e) }, copy = { toBacklog(it, actions) }, onMushaf = { onMushaf(e) })
                     else EntryMenu(e, actions, { edit(e) }, onDate = { dating = e }, onMushaf = { onMushaf(e) })
                 }
-                if (e.status == Status.BACKLOG) Row(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
+                if (e.status == Status.BACKLOG) FlowRow(Modifier.padding(top = 8.dp), Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ dating = e }) { Text("سكّنه في يوم") }
                     TextButton({
                         if (e.prayer == Prayer.ANY) add(e.copy(status = Status.DONE, date = ui.today.toString(), prayer = prayerNow()))
@@ -341,37 +323,23 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
 }
 
 // ---------- الإعدادات ----------
+/** الترتيب الموحّد في كل تطبيقاتنا (claude/family-ui.md §1.3) */
 @Composable
-fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, openPublisher: () -> Unit, openHadiths: () -> Unit, mushaf: MushafText?, modifier: Modifier) {
+fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, openPublisher: () -> Unit, openHadiths: () -> Unit, openSeasons: () -> Unit, mushaf: MushafText?, modifier: Modifier) {
     val st = ui.settings
     val ctx = LocalContext.current
+    val feedback = LocalFeedback.current
     var confirm by remember { mutableStateOf<String?>(null) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { it?.let(actions::readImport) }
     val dim = MaterialTheme.colorScheme.onSurfaceVariant
     LazyColumn(modifier.testTag("settings"), contentPadding = listPad, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Header("الإعدادات") }
-        if (ui.cloud.oldRules) item { RulesCard(actions) }
         item {
-            Panel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(if (ui.guest) "من غير حساب" else ui.account?.name.orEmpty(), style = MaterialTheme.typography.titleMedium)
-                        Text(if (ui.guest) "لو دخلت، اللي سجلته هنا يتنقل لحسابك وتلاقيه على أي موبايل." else ui.account?.email.orEmpty(), color = dim, style = MaterialTheme.typography.bodyMedium)
-                    }
-                    SyncBadge(ui.cloud)
-                }
-                if (ui.guest) {
-                    Button({ actions.signIn(ctx) }, Modifier.padding(top = 6.dp), enabled = !ui.signingIn) { Text(if (ui.signingIn) "بيدخل…" else "ادخل بحساب جوجل") }
-                    ui.signInError?.let { Text(it, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-                } else TextButton({ confirm = "out" }) { Text("اخرج من الحساب") }
+            Row(Modifier.height(IntrinsicSize.Max).padding(top = 4.dp), Arrangement.spacedBy(10.dp)) {
+                Shortcut("ابعت رأيك", R.drawable.ic_chat, Modifier.weight(1f).fillMaxHeight(), feedback)
+                Shortcut("تطبيقاتنا", R.drawable.ic_apps, Modifier.weight(1f).fillMaxHeight(), openPublisher)
             }
         }
-        item {
-            Panel {
-                Text("المظهر", style = MaterialTheme.typography.titleMedium)
-                Chips(ThemeMode.entries.map { it to it.label }, ui.theme) { actions.setTheme(it) }
-            }
-        }
+        if (ui.cloud.oldRules) item { RulesCard() }
         item {
             Panel {
                 Text("المساجد", style = MaterialTheme.typography.titleMedium)
@@ -391,26 +359,14 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
             }
         }
         item { TimesPanel(st, planner, ui, actions) }
+        item { MushafPanel(ui, actions) }
         item { LinkPanel(ui, actions) }
-        item {
-            Panel {
-                Text("طول الصلاة في الموسم", style = MaterialTheme.typography.titleMedium)
-                Text("دلوقتي ${if (st.winter(ui.today)) "شتوي" else "صيفي"}. التلقائي بيمشي مع التوقيت الصيفي.", color = dim, style = MaterialTheme.typography.bodyMedium)
-                Chips(SeasonMode.entries.map { it to it.label }, st.season) { actions.saveSettings(st.copy(season = it)) }
-            }
-        }
-        item { OccasionsPanel(st, q, actions) }
-        item {
-            Panel {
-                Text("التاريخ الهجري", style = MaterialTheme.typography.titleMedium)
-                Text("النهارده ${Dates.hijri(ui.today, ui.settings.hijriShift, true)}. لو الرؤية عندكم فرقت، عدّله.", color = dim, style = MaterialTheme.typography.bodyMedium)
-                Chips(listOf(-1 to "ناقص يوم", 0 to "أم القرى", 1 to "زايد يوم"), ui.settings.hijriShift) { actions.saveSettings(st.copy(hijriShift = it)) }
-            }
-        }
+        item { GoRow("المواسم والمناسبات والتاريخ الهجري", null, openSeasons) }
+        if (ui.hadiths.isNotEmpty()) item { GoRow("أحاديث للإمام", null, openHadiths) }
         item {
             Panel {
                 Text("بياناتك", style = MaterialTheme.typography.titleMedium)
-                Text(if (ui.guest) "محفوظة على الموبايل ده بس. صدّر نسخة كل فترة، أو ادخل بحسابك." else "كله بيترفع على حسابك لوحده. الملف نسخة زيادة عندك.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                Text(if (ui.guest) "محفوظة على الموبايل ده بس. صدّر نسخة كل فترة، أو ادخل بحسابك." else "محفوظة على حسابك. الملف ده نسخة زيادة عندك.", color = dim, style = MaterialTheme.typography.bodyMedium)
                 Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
                     FilledTonalButton({ picker.launch("*/*") }) { Text("استورد ملف") }
                     OutlinedButton({ actions.export(ctx) }) { Text("صدّر نسخة") }
@@ -419,21 +375,42 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
         }
         item {
             Panel {
-                Text("الإصدار \u2066${ui.version}\u2069", style = MaterialTheme.typography.titleMedium)
-                Text("بيدوّر على التحديثات لوحده كل ما تفتحه.", color = dim, style = MaterialTheme.typography.bodyMedium)
-                Row(Modifier.padding(top = 6.dp), Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton({ actions.checkUpdate() }, enabled = !ui.checkingUpdate) { Text(if (ui.checkingUpdate) "بيدوّر…" else "شوف التحديثات") }
-                    OutlinedButton({
-                        val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(android.content.Intent.EXTRA_TEXT, "مشهود، رفيق الإمام في اختيار الآيات:\n${Updater.PAGE}")
-                        ctx.startActivity(android.content.Intent.createChooser(i, null))
-                    }) { Text("ابعت التطبيق لحد") }
+                Text("المظهر", style = MaterialTheme.typography.titleMedium)
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    ThemeMode.entries.forEachIndexed { i, m ->
+                        SegmentedButton(ui.theme == m, { actions.setTheme(m) }, SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size), icon = {}) { Text(m.label, maxLines = 1) }
+                    }
                 }
-                Row { TextButton({ actions.showIntro() }) { Text("شوف شاشات التعريف") }; TextButton(openPublisher) { Text("عن الناشر وتطبيقاتنا") } }
-                if (ui.hadiths.isNotEmpty()) TextButton(openHadiths) { Text("أحاديث للإمام") }
+            }
+        }
+        item {
+            Panel {
+                Text("الحساب", style = MaterialTheme.typography.titleMedium)
+                if (ui.guest) {
+                    Text("لو دخلت، اللي سجلته هنا يتنقل لحسابك وتلاقيه على أي موبايل.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                    Button({ actions.signIn(ctx) }, Modifier.padding(top = 6.dp), enabled = !ui.signingIn) { Text(if (ui.signingIn) "بيدخل…" else "ادخل بحساب جوجل") }
+                    ui.signInError?.let { Text(it, Modifier.padding(top = 4.dp), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                } else {
+                    Text(ui.account?.email.orEmpty(), color = dim, style = MaterialTheme.typography.bodyMedium)
+                    TextButton({ confirm = "out" }, contentPadding = PaddingValues(0.dp)) { Text("اخرج من الحساب") }
+                }
             }
         }
         if (ui.update != null) item { UpdateCard(ui.update, ui.updateProgress, actions) }
+        item {
+            Panel {
+                Text("التطبيق", style = MaterialTheme.typography.titleMedium)
+                FilledTonalButton({ actions.checkUpdate() }, Modifier.padding(top = 6.dp), enabled = !ui.checkingUpdate) { Text(if (ui.checkingUpdate) "بيدوّر…" else "شوف لو فيه تحديث") }
+                Text("الإصدار \u2066${ui.version}\u2069", color = dim, style = MaterialTheme.typography.bodySmall)
+                TextButton({ actions.showIntro() }, contentPadding = PaddingValues(0.dp)) { Text("اشرح لي التطبيق") }
+                TextButton(openPublisher, contentPadding = PaddingValues(0.dp)) { Text("عن الناشر") }
+                TextButton({
+                    val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_TEXT, "مشهود، رفيق الإمام في اختيار الآيات:\n${Updater.PAGE}")
+                    ctx.startActivity(android.content.Intent.createChooser(i, null))
+                }, contentPadding = PaddingValues(0.dp)) { Text("ابعت التطبيق لحد") }
+            }
+        }
         item {
             TextButton({ confirm = "delete" }, enabled = !ui.deleting, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(if (ui.deleting) "بيمسح…" else if (ui.guest) "امسح كل بياناتي" else "امسح حسابي وكل بياناتي")
@@ -454,14 +431,73 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
             text = {
                 Text(when {
                     !out && ui.guest -> "السجل وقايمة الانتظار والمفضلة هيتمسحوا من على الموبايل، ومش هيرجعوا. لو عايز نسخة، صدّرها الأول."
-                    !out -> "السجل وقايمة الانتظار والمفضلة هيتمسحوا من السيرفر نهائي، ومش هيرجعوا. لو عايز نسخة، صدّرها الأول."
-                    ui.cloud.pending > 0 -> "فيه ${ar(ui.cloud.pending)} لسه ما اترفعوش. افتح النت واستنى «كله مرفوع» قبل ما تخرج."
+                    !out -> "السجل وقايمة الانتظار والمفضلة هيتمسحوا من حسابك نهائي، ومش هيرجعوا. لو عايز نسخة، صدّرها الأول."
+                    ui.cloud.pending > 0 -> "فيه ${counted(ui.cloud.pending, "حاجة واحدة", "حاجتين", "حاجات", "حاجة")} لسه ما وصلتش لحسابك. افتح النت دقيقة قبل ما تخرج."
                     else -> "بياناتك محفوظة على حسابك، وهترجع لما تدخل تاني."
                 })
             },
             confirmButton = { TextButton({ confirm = null; if (out) actions.signOut(ctx) else actions.deleteAccount(ctx) }) { Text(if (out) "اخرج" else "امسح نهائي") } },
             dismissButton = { TextButton({ confirm = null }) { Text("إلغاء") } },
         )
+    }
+}
+
+@Composable
+private fun Shortcut(title: String, icon: Int, modifier: Modifier, onClick: () -> Unit) = Panel(modifier, onClick) {
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(androidx.compose.ui.res.painterResource(icon), null, tint = MaterialTheme.colorScheme.primary)
+        Text(title, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
+    }
+}
+
+/** حالة خطوط المصحف على الموبايل، محسوبة من الملفات نفسها (§1.6) */
+@Composable
+private fun MushafPanel(ui: UiState, actions: Actions) = Panel {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    val n = ui.fonts; val all = MushafText.PAGES
+    Text("المصحف", style = MaterialTheme.typography.titleMedium)
+    when {
+        n >= all -> Text("المصحف كله على موبايلك ✓", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodyMedium)
+        ui.fontsLoading -> {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${ar(n)} من ${ar(all)}", Modifier.weight(1f), color = dim, style = MaterialTheme.typography.bodyMedium)
+                TextButton({ actions.stopDownload() }) { Text("وقّف") }
+            }
+            LinearProgressIndicator({ n / all.toFloat() }, Modifier.fillMaxWidth())
+        }
+        else -> {
+            Text(if (n == 0) "نزّله مرة واحدة، ٨٥ ميجا، وتقرا فيه في أي وقت." else "نزل ${ar(n)} من ${ar(all)}", color = dim, style = MaterialTheme.typography.bodyMedium)
+            FilledTonalButton({ actions.downloadMushaf() }, Modifier.padding(top = 6.dp)) { Text(if (n == 0) "نزّل المصحف كله" else "كمّل") }
+        }
+    }
+}
+
+/** المواسم والمناسبات والتاريخ الهجري في صفحة لوحدها */
+@Composable
+fun SeasonsScreen(ui: UiState, q: Quran, actions: Actions, onClose: () -> Unit) {
+    androidx.activity.compose.BackHandler(onBack = onClose)
+    val st = ui.settings; val dim = MaterialTheme.colorScheme.onSurfaceVariant
+    Scaffold(
+        contentWindowInsets = WindowInsets.safeDrawing, containerColor = MaterialTheme.colorScheme.background,
+        topBar = { AppBar(onBack = onClose) { BarTitle("المواسم والمناسبات") } },
+    ) { pad ->
+        LazyColumn(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            item {
+                Panel {
+                    Text("طول الصلاة في الموسم", style = MaterialTheme.typography.titleMedium)
+                    Text("دلوقتي ${if (st.winter(ui.today)) "شتوي" else "صيفي"}. التلقائي بيمشي مع التوقيت الصيفي.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                    Chips(SeasonMode.entries.map { it to it.label }, st.season) { actions.saveSettings(st.copy(season = it)) }
+                }
+            }
+            item { OccasionsPanel(st, q, actions) }
+            item {
+                Panel {
+                    Text("التاريخ الهجري", style = MaterialTheme.typography.titleMedium)
+                    Text("النهارده ${Dates.hijri(ui.today, ui.settings.hijriShift, true)}. لو الرؤية عندكم فرقت، عدّله.", color = dim, style = MaterialTheme.typography.bodyMedium)
+                    Chips(listOf(-1 to "ناقص يوم", 0 to "أم القرى", 1 to "زايد يوم"), ui.settings.hijriShift) { actions.saveSettings(st.copy(hijriShift = it)) }
+                }
+            }
+        }
     }
 }
 

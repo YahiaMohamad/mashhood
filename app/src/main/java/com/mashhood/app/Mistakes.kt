@@ -117,7 +117,7 @@ class TathbeetLink(context: Context) {
             Log.e(TAG, "link failed", e)
             "«تثبيت» لسه مش سامح لمشهود بالدخول. ضيف رقم مشهود في Safelist client IDs في Firebase بتاع «تثبيت»، وجرّب تاني."
         } catch (e: Exception) {
-            Log.e(TAG, "link failed", e); "الربط ما تمّش. اتأكد من النت وجرّب تاني.\n(${e.javaClass.simpleName})"
+            Log.e(TAG, "link failed", e); "الربط ما تمّش. اتأكد من النت وجرّب تاني."
         }
         _state.value = _state.value.copy(busy = false, error = err?.ifEmpty { null })
         if (err == null) listen()
@@ -139,7 +139,7 @@ class TathbeetLink(context: Context) {
                 if (auth.currentUser?.uid != u.uid) return@addSnapshotListener
                 if (e != null) {
                     Log.e(TAG, "mistakes listen failed", e)
-                    _state.value = _state.value.copy(error = if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) "«تثبيت» رفض القراءة. اتأكد إن قواعده الجديدة اتنشرت." else "ما قدرتش أجيب أخطاءك من «تثبيت».")
+                    _state.value = _state.value.copy(error = if (e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) "«تثبيت» ما رضيش يفتح أخطاءك دلوقتي. جرّب تاني بعد شوية." else "ما قدرتش أجيب أخطاءك من «تثبيت».")
                     return@addSnapshotListener
                 }
                 snap ?: return@addSnapshotListener

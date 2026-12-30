@@ -132,8 +132,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     init {
         viewModelScope.launch {
             val (src, n) = withContext(Dispatchers.IO) { MushafText(app.assets.open("mushaf.txt").bufferedReader().use { it.readLines() }, quran) to m.fonts.count() }
-            mushaf.value = MushafSource(src) { p -> m.fonts.face(p).also { f -> if (f != null && local.value.fonts < MushafText.PAGES && download == null) countFonts() } }
             local.update { it.copy(fonts = n) }
+            mushaf.value = MushafSource(src) { p -> m.fonts.face(p).also { f -> if (f != null && local.value.fonts < MushafText.PAGES && download == null) countFonts() } }
         }
         viewModelScope.launch { cloud.account.collect { Insider.user(it?.email.orEmpty()) } }
         // الربط تابع لحساب مشهود: خرج أو غيّره، يتفك
@@ -150,7 +150,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     }
 
     init { cloud.onMoved = { n -> say("${counted(n, "المقطع اللي كان على الموبايل اتنقل", "المقطعين اللي كانوا على الموبايل اتنقلوا", "مقاطع كانت على الموبايل اتنقلت", "مقطع كانوا على الموبايل اتنقلوا")} لحسابك") }; cloud.onMoveFailed = { say("اللي سجلته من غير حساب لسه على الموبايل، وهيتنقل لحسابك لما النت يتحسن.") } }
-    init { cloud.onWriteRejected = { say(if (cloud.state.value.oldRules) "محتاج تنشر قواعد الحماية الجديدة الأول" else "السيرفر رفض آخر حفظ. جرّب تاني.") } }
+    init { cloud.onWriteRejected = { say("آخر تعديل ما اتحفظش. جرّب تاني.") } }
 
     private fun say(text: String, undo: Entry? = null) = local.update { it.copy(notice = Notice(text, undo)) }
     override fun clearNotice() = local.update { it.copy(notice = null) }
@@ -269,7 +269,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
                 m.fonts.downloadAll { n -> local.update { it.copy(fonts = n) } }
                 say("المصحف كله بقى على الموبايل")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { say("التنزيل وقف. لما النت يرجع، نزّله تاني وهيكمّل من مكانه.") }
+            catch (e: Exception) { say("محتاج نت عشان ينزل. جرّب لما يكون فيه، وهيكمّل من مكانه.") }
             finally { download = null; local.update { it.copy(fontsLoading = false) } }
         }
     }

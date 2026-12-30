@@ -246,7 +246,7 @@ class Cloud(context: Context) {
         "مفيش حساب جوجل متاح على الموبايل. ضيف حساب من إعدادات الموبايل وجرّب تاني."
     } catch (e: Exception) {
         Log.e(TAG, "sign-in failed", e)
-        "الدخول ما تمّش. اتأكد من النت وجرّب تاني.\n(${e.javaClass.simpleName})"
+        "الدخول ما تمّش. اتأكد من النت وجرّب تاني."
     }
 
     private suspend fun googleCredential(activity: Context): AuthCredential = GoogleAuthProvider.getCredential(googleToken(activity).idToken, null)

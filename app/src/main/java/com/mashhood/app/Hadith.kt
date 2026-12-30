@@ -56,10 +56,7 @@ fun HadithScreen(all: List<Hadith>, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing, containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar({ Text("أحاديث للإمام", style = MaterialTheme.typography.titleLarge) }, navigationIcon = { IconButton(onClose) { Icon(Icons.Default.Close, "اقفل") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
-        },
+        topBar = { AppBar(onBack = onClose) { BarTitle("أحاديث للإمام") } },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(all, { it.id }) { h -> Panel { HadithText(h) } }

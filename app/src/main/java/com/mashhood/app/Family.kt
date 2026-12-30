@@ -11,11 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -96,10 +93,8 @@ private fun CatalogImage(path: String, modifier: Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PublisherScreen(email: String = "", onClose: () -> Unit) {
+fun PublisherScreen(onClose: () -> Unit) {
     BackHandler(onBack = onClose)
-    var feedback by rememberSaveable { mutableStateOf(false) }
-    if (feedback) { FeedbackScreen(email) { feedback = false }; return }
     val ctx = LocalContext.current; val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val catalog by produceState(Family.local(ctx)) { Family.refresh(ctx)?.let { value = it } }
     val versions by produceState(Family.versionsLocal(ctx)) { Family.versions(ctx)?.let { value = it } }
@@ -108,19 +103,10 @@ fun PublisherScreen(email: String = "", onClose: () -> Unit) {
     LifecycleResumeEffect(Unit) { resumed++; FamilyInstall.resume(ctx); onPauseOrDispose {} }
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing, containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            TopAppBar({ Text("عن الناشر", style = MaterialTheme.typography.titleLarge) }, navigationIcon = { IconButton(onClose) { Icon(Icons.Default.Close, "اقفل") } },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background))
-        },
+        topBar = { AppBar(onBack = onClose) { BarTitle("تطبيقاتنا") } },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val c = catalog ?: return@LazyColumn
-            item { Panel { Text(c.publisher, style = MaterialTheme.typography.titleLarge); Text(c.about, Modifier.padding(top = 2.dp), color = dim, style = MaterialTheme.typography.bodyLarge) } }
-            item {
-                Button({ feedback = true }, Modifier.fillMaxWidth()) { Text("ابعت رأيك أو مشكلة") }
-                Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", Modifier.padding(top = 6.dp), color = dim, style = MaterialTheme.typography.bodySmall)
-            }
-            item { Text("تطبيقاتنا التانية", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium) }
             items(c.others(ctx.packageName), { it.id }) { app ->
                 Panel {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -133,6 +119,15 @@ fun PublisherScreen(email: String = "", onClose: () -> Unit) {
                     }
                     val installed = remember(app.id, resumed) { FamilyInstall.installed(ctx, app.id) }
                     FamilyButton(app, installed, versions[app.id])
+                }
+            }
+            // الكروت الأول، وبعدها كلمة الناشر (§1.5)
+            item {
+                Panel(Modifier.padding(top = 8.dp)) {
+                    Text("عن الناشر", color = dim, style = MaterialTheme.typography.labelLarge)
+                    Text(c.publisher, style = MaterialTheme.typography.titleLarge)
+                    Text(c.about, Modifier.padding(top = 2.dp), color = dim, style = MaterialTheme.typography.bodyLarge)
+                    Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", Modifier.padding(top = 8.dp), color = dim, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

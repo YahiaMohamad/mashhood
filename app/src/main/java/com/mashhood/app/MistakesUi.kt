@@ -55,7 +55,7 @@ fun WordMistakes(l: List<Mistake>, q: Quran, onDismiss: () -> Unit, onSelect: ()
 fun LinkPanel(ui: UiState, actions: Actions) {
     val ctx = androidx.compose.ui.platform.LocalContext.current; val l = ui.link; val dim = MaterialTheme.colorScheme.onSurfaceVariant
     Panel {
-        Text("أخطاؤك من «تثبيت الحفظ»", style = MaterialTheme.typography.titleMedium)
+        Text("أخطاؤك من «تثبيت»", style = MaterialTheme.typography.titleMedium)
         Text(
             when {
                 ui.guest -> "لو بتسجّل أخطاءك في تطبيق «تثبيت»، تقدر تشوفها على المصحف هنا. محتاج تدخل بحساب جوجل الأول، من أول الإعدادات."
@@ -78,10 +78,11 @@ fun LinkPanel(ui: UiState, actions: Actions) {
 @Composable
 fun NameAyah(text: MushafText?, modifier: Modifier = Modifier) {
     val w = text?.ayah(17, 78)?.takeLast(5)
+    val nameColor = MaterialTheme.colorScheme.primary
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(buildAnnotatedString {
             w ?: return@buildAnnotatedString
-            append("﴿"); append(w.dropLast(1).joinToString(" ")); append(" "); withStyle(SpanStyle(color = Color(0xFF2B78D8))) { append(w.last()) }; append("﴾")
+            append("﴿"); append(w.dropLast(1).joinToString(" ")); append(" "); withStyle(SpanStyle(color = nameColor)) { append(w.last()) }; append("﴾")
         }, fontFamily = HafsFamily, fontSize = 25.sp, lineHeight = 44.sp, textAlign = TextAlign.Center)
         Text("الإسراء ${ar(78)}", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
     }

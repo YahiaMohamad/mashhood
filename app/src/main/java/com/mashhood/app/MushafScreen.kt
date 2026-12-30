@@ -12,7 +12,6 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -58,9 +57,9 @@ private enum class Show(val label: String) { BACKLOG("قايمة الانتظا�
 @Composable
 fun MushafScreen(
     ui: UiState, q: Quran, src: MushafSource?, st: MushafState, planner: Planner, actions: Actions,
-    onContinue: (Entry, Boolean) -> Unit, onEntry: (Entry) -> Unit, modifier: Modifier, onPray: (Entry) -> Unit = {},
+    onContinue: (Entry, Boolean) -> Unit, onEntry: (Entry) -> Unit, modifier: Modifier, onSettings: () -> Unit = {}, onPray: (Entry) -> Unit = {},
 ) {
-    if (src == null) { Box(modifier, Alignment.Center) { CircularProgressIndicator() }; return }
+    if (src == null) { Column(modifier) { AppBar(onSettings = onSettings) { BarTitle("المصحف") }; Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() } }; return }
     val pager = rememberPagerState(st.page - 1) { MushafText.PAGES }
     var noted by remember { mutableStateOf<Pair<Word, List<Mistake>>?>(null) }
     var index by remember { mutableStateOf(false) }; var menu by remember { mutableStateOf(false) }
@@ -80,22 +79,12 @@ fun MushafScreen(
     val first = remember(st.page) { src.text.page(st.page).words.first() }
 
     Column(modifier) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f).clickable { index = true }.padding(vertical = 4.dp)) {
+        val r = q.rub(first.surah, first.ayah) - 1
+        AppBar(onSettings = onSettings, action = { IconButton({ index = true }) { Icon(Icons.Default.Search, "الفهرس") } }) {
+            Column(Modifier.fillMaxWidth().clickable { index = true }) {
                 Text("سورة ${q.surah(first.surah).name}", style = MaterialTheme.typography.titleMedium)
-                val r = q.rub(first.surah, first.ayah) - 1
                 Text("صفحة ${ar(st.page)}، جزء ${ar(q.juz(first.surah, first.ayah))}، حزب ${ar(r / 4 + 1)}${listOf("", "، الربع التاني", "، الربع التالت", "، الربع الرابع")[r % 4]}",
                     color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
-            }
-            IconButton({ index = true }) { Icon(Icons.Default.Search, "الفهرس") }
-            Box {
-                IconButton({ menu = true }) { Icon(Icons.Default.Menu, "العلامات") }
-                DropdownMenu(menu, { menu = false }) {
-                    Text("اعرض في المصحف", Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
-                    for (s in Show.entries) if (s != Show.MISTAKES || ui.link.linked) DropdownMenuItem({ Text(s.label) }, { hidden = if (on(s)) hidden + s.name else hidden - s.name }, leadingIcon = { Checkbox(on(s), null) })
-                    if (!ui.link.linked && !ui.guest) { val ctx = androidx.compose.ui.platform.LocalContext.current; DropdownMenuItem({ Text("اربط أخطائي من تثبيت") }, { menu = false; actions.linkTathbeet(ctx) }) }
-                    if (ui.fonts < MushafText.PAGES) { HorizontalDivider(); DropdownMenuItem({ Text("نزّل المصحف كله") }, { menu = false; actions.downloadMushaf() }) }
-                }
             }
         }
         if (st.sel == null) DownloadStrip(ui, actions)
@@ -121,7 +110,17 @@ fun MushafScreen(
             for (t in types) Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(9.dp).background(t.color, androidx.compose.foundation.shape.CircleShape)); Spacer(Modifier.width(5.dp)); Text(t.label, style = MaterialTheme.typography.labelSmall) }
         }
         if (viewing != null) ViewPanel(viewing, q, planner, { st.close() }, { onPray(viewing) }, { onContinue(viewing, false) })
-        else if (sel == null) Text("دوس على أول آية في المقطع", Modifier.fillMaxWidth().padding(vertical = 5.dp), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+        else if (sel == null) Row(Modifier.fillMaxWidth().padding(start = 52.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("دوس على أول آية في المقطع", Modifier.weight(1f), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+            Box {
+                IconButton({ menu = true }) { Icon(androidx.compose.ui.res.painterResource(R.drawable.ic_layers), "اعرض في المصحف") }
+                DropdownMenu(menu, { menu = false }) {
+                    Text("اعرض في المصحف", Modifier.padding(horizontal = 14.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelMedium)
+                    for (s in Show.entries) if (s != Show.MISTAKES || ui.link.linked) DropdownMenuItem({ Text(s.label) }, { hidden = if (on(s)) hidden + s.name else hidden - s.name }, leadingIcon = { Checkbox(on(s), null) })
+                    if (!ui.link.linked && !ui.guest) { val ctx = androidx.compose.ui.platform.LocalContext.current; DropdownMenuItem({ Text("اربط أخطائي من تثبيت") }, { menu = false; actions.linkTathbeet(ctx) }) }
+                }
+            }
+        }
         else SelectionPanel(sel, q, planner, { st.sel = it }, { p -> st.jump = p }, onSave = { e ->
             actions.save(e, if (sel.isNew) "اتحفظ في قايمة الانتظار" else "اتحفظ"); st.sel = null
         }, onContinue = { onContinue(sel.entry, sel.isNew) })
@@ -161,8 +160,8 @@ private fun DownloadStrip(ui: UiState, actions: Actions) {
         LinearProgressIndicator({ ui.fonts / MushafText.PAGES.toFloat() }, Modifier.fillMaxWidth())
     } else if (!ui.downloadHintClosed) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("نزّل المصحف كله، ٨٥ ميجا", Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelMedium)
-        TextButton({ actions.downloadMushaf() }) { Text("نزّله") }
-        IconButton({ actions.closeDownloadHint() }) { Icon(Icons.Default.Close, "بعدين", Modifier.size(18.dp)) }
+        TextButton({ actions.closeDownloadHint(); actions.downloadMushaf() }) { Text("نزّل") }
+        TextButton({ actions.closeDownloadHint() }) { Text("بعدين") }
     }
 }
 

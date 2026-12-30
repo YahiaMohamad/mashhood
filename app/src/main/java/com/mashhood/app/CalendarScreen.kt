@@ -120,7 +120,7 @@ fun CalendarScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, ed
                 }
                 Text(summary(ui, planner), Modifier.padding(vertical = 2.dp), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
             }
-            if (ui.cloud.oldRules) RulesCard(actions, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            if (ui.cloud.oldRules) RulesCard(Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             if (month) MonthGrid(start.plusDays(3), ui, planner, Modifier.weight(1f)) { d -> weekDay = weekStart(d).toString(); month = false }
             else {
                 val list = rememberLazyListState(initialFirstVisibleItemIndex = if (start == weekStart(ui.today)) (ui.today.toEpochDay() - start.toEpochDay()).toInt() else 0)
@@ -195,11 +195,10 @@ private fun summary(ui: UiState, p: Planner): String {
 }
 
 @Composable
-fun RulesCard(actions: Actions, modifier: Modifier = Modifier) {
+fun RulesCard(modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(MaterialTheme.colorScheme.errorContainer).padding(14.dp)) {
-        Text("انشر قواعد الحماية الجديدة", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleMedium)
-        Text("السجل والتسكين شغالين. المساجد والإعدادات مش هتتحفظ غير لما القواعد تتنشر على Firestore.", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
-        TextButton({ actions.retry() }) { Text("نشرتها، جرّب تاني") }
+        Text("المساجد والإعدادات مش بتتحفظ دلوقتي", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.titleMedium)
+        Text("السجل والتسكين شغالين. جرّب تاني بعد شوية.", color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
