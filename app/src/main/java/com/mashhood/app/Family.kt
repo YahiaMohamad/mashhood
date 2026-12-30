@@ -93,7 +93,7 @@ private fun CatalogImage(path: String, modifier: Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PublisherScreen(onClose: () -> Unit) {
+fun PublisherScreen(about: Boolean, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val ctx = LocalContext.current; val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val catalog by produceState(Family.local(ctx)) { Family.refresh(ctx)?.let { value = it } }
@@ -103,10 +103,17 @@ fun PublisherScreen(onClose: () -> Unit) {
     LifecycleResumeEffect(Unit) { resumed++; FamilyInstall.resume(ctx); onPauseOrDispose {} }
     Scaffold(
         contentWindowInsets = WindowInsets.safeDrawing, containerColor = MaterialTheme.colorScheme.background,
-        topBar = { AppBar(onBack = onClose) { BarTitle("تطبيقاتنا") } },
+        topBar = { AppBar(onBack = onClose) { BarTitle(if (about) "عن الناشر" else "تطبيقاتنا") } },
     ) { pad ->
         LazyColumn(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val c = catalog ?: return@LazyColumn
+            // «عن الناشر»: التعريف فوق وبعده الكروت. «تطبيقاتنا»: الكروت بس (§1.5)
+            if (about) item {
+                Panel {
+                    Text(c.publisher, style = MaterialTheme.typography.titleLarge)
+                    Text(c.about, Modifier.padding(top = 4.dp), color = dim, style = MaterialTheme.typography.bodyLarge)
+                }
+            }
             items(c.others(ctx.packageName), { it.id }) { app ->
                 Panel {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -119,15 +126,6 @@ fun PublisherScreen(onClose: () -> Unit) {
                     }
                     val installed = remember(app.id, resumed) { FamilyInstall.installed(ctx, app.id) }
                     FamilyButton(app, installed, versions[app.id])
-                }
-            }
-            // الكروت الأول، وبعدها كلمة الناشر (§1.5)
-            item {
-                Panel(Modifier.padding(top = 8.dp)) {
-                    Text("عن الناشر", color = dim, style = MaterialTheme.typography.labelLarge)
-                    Text(c.publisher, style = MaterialTheme.typography.titleLarge)
-                    Text(c.about, Modifier.padding(top = 2.dp), color = dim, style = MaterialTheme.typography.bodyLarge)
-                    Text("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.", Modifier.padding(top = 8.dp), color = dim, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

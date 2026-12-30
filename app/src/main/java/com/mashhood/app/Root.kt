@@ -146,6 +146,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     val saved = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var hadiths by rememberSaveable { mutableStateOf(false) }
     var publisher by rememberSaveable { mutableStateOf(false) }
+    var about by rememberSaveable { mutableStateOf(false) }
     var ramadan by rememberSaveable { mutableStateOf(false) }
     // يفضل مكانه لما الإمام يضيف مقطع ويرجع؛ ويفتح على الليلة
     val nights = remember(ui.today, ui.ramadan == null) { androidx.compose.foundation.lazy.LazyListState(ui.ramadan?.let { Ramadan(q, it, ui.settings.hijriShift).night(ui.today) }?.takeIf { it in 1..Ramadan.NIGHTS } ?: 0) }
@@ -180,7 +181,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     }
     LaunchedEffect(screen) { Insider.screen(screen) }
     if (hadiths) { HadithScreen(ui.hadiths) { hadiths = false }; return }
-    if (publisher) { PublisherScreen { publisher = false }; return }
+    if (publisher) { PublisherScreen(about) { publisher = false }; return }
     if (seasons) { SeasonsScreen(ui, q, actions) { seasons = false }; return }
     if (ramadan) { RamadanScreen(ui, q, planner, actions, nights, onClose = { ramadan = false }, onAdd = { editing = it to true }, onEdit = { editing = it to false }, onPage = { ms.jump = it; ramadan = false; tab = Tab.MUSHAF }); return }
     praying?.let { PrayerView(it, q, mushaf?.text, { praying = null }) { toMushaf(it) }; return }
@@ -253,7 +254,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
                 Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w, onSettings = openSettings, onPray = { praying = it })
                 Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
                 Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, ::toMushaf, w)
-                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, { publisher = true }, { hadiths = true }, { seasons = true }, mushaf?.text, w)
+                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, { publisher = true; about = false }, { publisher = true; about = true }, { hadiths = true }, { seasons = true }, mushaf?.text, w)
                 } }
             }
         }

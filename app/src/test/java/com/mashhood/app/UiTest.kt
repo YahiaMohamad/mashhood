@@ -354,7 +354,7 @@ class UiTest {
     }
     @Test fun publisher() {
         show(ui(), Tab.SETTINGS); rule.onNodeWithText("تطبيقاتنا").performClick()
-        rule.waitUntil(5000) { rule.onAllNodesWithText("تثبيت الحفظ").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(400); shot("83-publisher")
+        rule.waitUntil(5000) { rule.onAllNodesWithText("تثبيت").fetchSemanticsNodes().isNotEmpty() }; Thread.sleep(400); shot("83-publisher")
         rule.onNodeWithText("ميقات").assertExists(); rule.onNodeWithText("رفيق الإمام").assertDoesNotExist(); rule.onNodeWithContentDescription("رجوع").performClick(); rule.onNodeWithTag("settings").assertExists()
     }
 
@@ -402,8 +402,14 @@ class UiTest {
         Family.online = false; Insider.live = false; Insider.init(org.robolectric.RuntimeEnvironment.getApplication())
         show(ui()); rule.onNodeWithContentDescription("الإعدادات").performClick()
         rule.onNodeWithText("تطبيقاتنا").performClick()
-        rule.waitUntil(5000) { rule.onAllNodesWithText("تثبيت الحفظ").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("بنعدّ أرقام استخدام ونوع الموبايل من غير أسماء ولا محتوى، عشان نحسّن التطبيق.")); shot("97-publisher")
+        rule.waitUntil(5000) { rule.onAllNodesWithText("تثبيت").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("العبد الفقير", substring = true).assertDoesNotExist(); shot("97-apps")
+        rule.onNodeWithContentDescription("رجوع").performClick()
+        rule.onNodeWithTag("settings").performScrollToNode(hasText("عن الناشر")); rule.onNodeWithText("عن الناشر").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("العبد الفقير", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("بنعدّ أرقام", substring = true).assertDoesNotExist(); shot("97-publisher")
+        rule.onNodeWithContentDescription("رجوع").performClick()
+        rule.onNodeWithTag("settings").performScrollToNode(hasText("تطبيقاتنا")); rule.onNodeWithText("تطبيقاتنا").performClick()
         rule.onNodeWithContentDescription("ابعت رأيك أو مشكلة").performClick(); rule.onNodeWithText("ابعت").assertIsNotEnabled()
         rule.onNode(hasSetTextAction() and hasText("إيه اللي حصل؟")).performTextInput("الصفحة مش ظاهرة")
         rule.onNodeWithText("ضيف صورة الشاشة اللي كنت فيها").performScrollTo().performClick(); rule.onNodeWithContentDescription("شيل الصورة").assertExists(); shot("98-feedback")

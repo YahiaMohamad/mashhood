@@ -325,7 +325,7 @@ fun BacklogScreen(ui: UiState, q: Quran, actions: Actions, add: (Entry) -> Unit,
 // ---------- الإعدادات ----------
 /** الترتيب الموحّد في كل تطبيقاتنا (claude/family-ui.md §1.3) */
 @Composable
-fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, openPublisher: () -> Unit, openHadiths: () -> Unit, openSeasons: () -> Unit, mushaf: MushafText?, modifier: Modifier) {
+fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, openMosque: (Mosque, Boolean) -> Unit, openPublisher: () -> Unit, openAbout: () -> Unit, openHadiths: () -> Unit, openSeasons: () -> Unit, mushaf: MushafText?, modifier: Modifier) {
     val st = ui.settings
     val ctx = LocalContext.current
     val feedback = LocalFeedback.current
@@ -403,7 +403,7 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
                 FilledTonalButton({ actions.checkUpdate() }, Modifier.padding(top = 6.dp), enabled = !ui.checkingUpdate) { Text(if (ui.checkingUpdate) "بيدوّر…" else "شوف لو فيه تحديث") }
                 Text("الإصدار \u2066${ui.version}\u2069", color = dim, style = MaterialTheme.typography.bodySmall)
                 TextButton({ actions.showIntro() }, contentPadding = PaddingValues(0.dp)) { Text("اشرح لي التطبيق") }
-                TextButton(openPublisher, contentPadding = PaddingValues(0.dp)) { Text("عن الناشر") }
+                TextButton(openAbout, contentPadding = PaddingValues(0.dp)) { Text("عن الناشر") }
                 TextButton({
                     val i = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
                         .putExtra(android.content.Intent.EXTRA_TEXT, "مشهود، رفيق الإمام في اختيار الآيات:\n${Updater.PAGE}")
