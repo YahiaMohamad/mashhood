@@ -80,7 +80,7 @@ fun MushafScreen(
 
     Column(modifier) {
         val r = q.rub(first.surah, first.ayah) - 1
-        AppBar(onSettings = onSettings, action = { IconButton({ index = true }) { Icon(Icons.Default.Search, "الفهرس") } }) {
+        AppBar(onSettings = onSettings, action = { IconButton({ index = true }) { Icon(Icons.Default.Search, "الفهرس") } }, height = 52.dp) {
             Column(Modifier.fillMaxWidth().clickable { index = true }) {
                 Text("سورة ${q.surah(first.surah).name}", style = MaterialTheme.typography.titleMedium)
                 Text("صفحة ${ar(st.page)}، جزء ${ar(q.juz(first.surah, first.ayah))}، حزب ${ar(r / 4 + 1)}${listOf("", "، الربع التاني", "، الربع التالت", "، الربع الرابع")[r % 4]}",

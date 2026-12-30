@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.view.drawToBitmap
 
@@ -26,12 +27,12 @@ fun capture(view: android.view.View): Bitmap? = runCatching {
 
 /** الشريط اللي فوق، واحد لكل الشاشات: سهم أو اسم، وبعدين زرار الشاشة، و💬، و⚙️ آخر واحد */
 @Composable
-fun AppBar(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null, action: @Composable () -> Unit = {}, title: @Composable () -> Unit) {
+fun AppBar(onBack: (() -> Unit)? = null, onSettings: (() -> Unit)? = null, action: @Composable () -> Unit = {}, height: Dp = 64.dp, title: @Composable () -> Unit) {
     val feedback = LocalFeedback.current
     Surface(color = MaterialTheme.colorScheme.background) {
         Row(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
-                .heightIn(min = 64.dp).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp),
+                .heightIn(min = height).padding(start = if (onBack == null) 16.dp else 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             onBack?.let { IconButton(it) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "رجوع") } }
