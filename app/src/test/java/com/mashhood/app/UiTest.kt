@@ -47,6 +47,7 @@ class UiTest {
         override fun signIn(activity: Context) { signIns++ }
         var hadithClosed = 0; override fun closeHadith() { hadithClosed++ }
         var skips = 0; override fun skipSignIn() { skips++ }
+        val betas = ArrayList<Boolean>(); override fun setBeta(on: Boolean) { betas += on }
     }
     private val fake = Fake()
     @org.junit.Before fun offline() { Family.online = false }
@@ -467,5 +468,40 @@ class UiTest {
         val e = ui().entries.filter { it.status == Status.BACKLOG && it.complete }.inMushafOrder(q).first()
         rule.onAllNodesWithText(e.title(q)).onFirst().performClick()
         rule.onNodeWithTag("view").assertExists(); rule.onNodeWithText("احفظ").assertDoesNotExist()
+    }
+
+    // ---------- ذيل الرئيسية (§1.9) ----------
+    private fun installApp(id: String) {
+        val pm = org.robolectric.Shadows.shadowOf(org.robolectric.RuntimeEnvironment.getApplication().packageManager)
+        pm.installPackage(android.content.pm.PackageInfo().apply { packageName = id; @Suppress("DEPRECATION") versionCode = 1 })
+    }
+
+    @Test fun homeFooter() {
+        installApp("com.tathbeet.app"); installApp("com.salahpath.app.adhan")
+        show(ui())
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("عن الناشر")); shot("f1-home-footer")
+        rule.onNodeWithContentDescription("تثبيت، متثبّت، افتحه").assertExists()
+        rule.onNodeWithContentDescription("مشهود", substring = true).assertDoesNotExist()
+        // مش متثبّت: يودّي على كارته في «تطبيقاتنا»
+        rule.onNodeWithContentDescription("مثقال، مش متثبّت، نزّله").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("مثقال").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("مثقال").assertIsDisplayed(); shot("f2-card")
+        rule.onNodeWithContentDescription("رجوع").performClick()
+        rule.onNodeWithText("عن الناشر").performClick()
+        rule.waitUntil(5000) { rule.onAllNodesWithText("العبد الفقير", substring = true).fetchSemanticsNodes().isNotEmpty() }
+    }
+    @Test fun homeFooterDark() { show(ui(theme = ThemeMode.DARK)); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("عن الناشر")); shot("f3-footer-dark") }
+    @Test @Config(qualifiers = "ar-w360dp-h740dp-xhdpi", fontScale = 2f) fun homeFooterBig() { show(ui()); rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("عن الناشر")); shot("f4-footer-big") }
+
+    // ---------- النسخ التجريبية والتحديث ----------
+    @Test fun betaSwitch() {
+        show(ui(), Tab.SETTINGS)
+        rule.onNodeWithTag("settings").performScrollToNode(hasText("النسخ التجريبية")); shot("b1-beta")
+        rule.onNodeWithText("النسخ التجريبية").assertIsOff().performClick(); assertEquals(listOf(true), fake.betas)
+    }
+    @Test fun installingDialog() {
+        show(ui { copy(update = rel, updateAsk = true, installing = true) }); rule.waitForIdle()
+        rule.onNodeWithText("بيتحدّث دلوقتي، هيتقفل. افتحه تاني بعد ثواني.").assertExists()
+        rule.onAllNodes(isRoot()).onLast().captureRoboImage("build/shots/b2-installing.png")
     }
 }

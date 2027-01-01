@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -56,6 +57,10 @@ data class UiState(
     val deleting: Boolean = false,
     val notice: Notice? = null,
     val update: Release? = null,
+    /** اشترك في النسخ التجريبية */
+    val beta: Boolean = false,
+    /** بيركّب التحديث دلوقتي، والتطبيق هيتقفل */
+    val installing: Boolean = false,
     /** شباك «فيه إصدار جديد» أول ما التطبيق يفتح */
     val updateAsk: Boolean = false,
     val updateProgress: Float? = null,
@@ -102,6 +107,7 @@ interface Actions {
     fun showIntro() {}
     fun closeIntro() {}
     fun checkUpdate() {}
+    fun setBeta(on: Boolean) {}
     fun startUpdate() {}
     fun laterUpdate() {}
     fun clearNotice() {}
@@ -117,7 +123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         UiState(theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", "")!!) }.getOrDefault(ThemeMode.SYSTEM),
             hadiths = Hadith.parse(app.assets.open("hadith.json").bufferedReader().use { it.readText() }),
             hadithDay = HadithDay(prefs.getInt("hadithIndex", -1), prefs.getLong("hadithDay", Long.MIN_VALUE), prefs.getBoolean("hadithClosed", false)),
-            page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = prefs.getBoolean("fontsHint", false),
+            page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = prefs.getBoolean("fontsHint", false), beta = prefs.getBoolean("beta", false),
             intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null && !cloud.state.value.guest),
     )
     val ui: StateFlow<UiState> = combine(local, cloud.account, cloud.state, m.tathbeet.state) { l, a, c, t -> l.copy(account = a, cloud = c, link = t) }
@@ -298,21 +304,40 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         cloud.deleteMosque(m.id); say("اتمسح ${m.name}")
     }
 
+    init {
+        viewModelScope.launch {
+            SelfInstall.failures.drop(1).collect {
+                Insider.count("update_failed"); say("التحديث ما اتثبتش. جرّب تاني.")
+                local.update { s -> s.copy(installing = false, updateAsk = false) }
+            }
+        }
+    }
+
     // ---------- التحديث ----------
     override fun checkUpdate() = check(manual = true)
+
+    /** اللي كان معروف عن التحديث ما بقاش صح، فنسأل من جديد */
+    override fun setBeta(on: Boolean) {
+        prefs.edit { putBoolean("beta", on) }
+        local.update { it.copy(beta = on, update = null, updateAsk = false) }
+        check(manual = false)
+    }
 
     private fun check(manual: Boolean) {
         if (local.value.checkingUpdate || local.value.updateProgress != null) return
         local.update { it.copy(checkingUpdate = true) }
+        val beta = local.value.beta
         viewModelScope.launch {
-            runCatching { updater.newer() }.fold(
+            runCatching { updater.newer(beta) }.fold(
                 { r ->
+                    // المفتاح اتغيّر وإحنا بنسأل: نسأل تاني
+                    if (beta != local.value.beta) { local.update { it.copy(checkingUpdate = false) }; check(manual); return@launch }
                     lastCheck = System.currentTimeMillis()
                     // لو قال «بعدين» على نفس الإصدار، نفكّره بعد يوم؛ والكارت في الرئيسية يفضل موجود
                     val told = prefs.getInt("laterBuild", 0) == r?.build && lastCheck - prefs.getLong("laterAt", 0) < 24 * 3_600_000L
                     if (r != null && (manual || !told)) Insider.count("update_shown")
                     local.update { it.copy(update = r, updateAsk = r != null && (manual || !told)) }
-                    if (manual && r == null) say("معاك آخر إصدار")
+                    if (manual && r == null) say("انت على أحدث نسخة ✓")
                 },
                 { if (manual) say("ما قدرتش أوصل للتحديثات. اتأكد من النت.") },
             )
@@ -324,23 +349,36 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         val r = local.value.update ?: return
         if (local.value.updateProgress != null) return
         Insider.count("update_tapped")
-        local.update { it.copy(updateProgress = 0f) }
+        // النافذة بتفضل مفتوحة لحد التركيب، عشان مايبقاش فيه حاجة مكتوبة تضيع لما التطبيق يتقفل
+        local.update { it.copy(updateProgress = 0f, updateAsk = true) }
         viewModelScope.launch {
             runCatching { updater.download(r) { p -> local.update { it.copy(updateProgress = p) } } }
-                .fold({ Insider.count("update_downloaded"); install(it) }) { Insider.count("update_failed"); say("التنزيل ما كملش. جرّب تاني.") }
-            local.update { it.copy(updateProgress = null, updateAsk = false) }
+                .fold({ Insider.count("update_downloaded"); local.update { s -> s.copy(updateProgress = null) }; install(it) }) {
+                    Insider.count("update_failed"); say("التنزيل ما كملش. جرّب تاني.")
+                    local.update { s -> s.copy(updateProgress = null, updateAsk = false) }
+                }
         }
     }
 
     override fun laterUpdate() {
         local.value.update?.let { r -> prefs.edit { putInt("laterBuild", r.build); putLong("laterAt", System.currentTimeMillis()) } }
-        local.update { it.copy(updateAsk = false) }
+        local.update { it.copy(updateAsk = false, installing = false) }
     }
 
     private fun install(apk: File) {
-        if (updater.canInstall()) { waitingApk = null; m.startActivity(updater.installIntent(apk)) }
-        else {
+        if (updater.canInstall()) {
+            waitingApk = null
+            local.update { it.copy(installing = true, updateAsk = true) }
+            viewModelScope.launch {
+                runCatching { withContext(Dispatchers.IO) { SelfInstall.commit(m, apk) } }.onFailure {
+                    // لو الطريقة دي مانفعتش، نفتح مثبّت أندرويد العادي
+                    local.update { it.copy(installing = false, updateAsk = false) }
+                    m.startActivity(updater.installIntent(apk))
+                }
+            }
+        } else {
             waitingApk = apk
+            local.update { it.copy(updateAsk = false) }
             say("اسمح لمشهود بتثبيت التحديثات، وارجع هنا")
             m.startActivity(updater.permissionIntent())
         }

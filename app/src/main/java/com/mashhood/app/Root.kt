@@ -41,7 +41,7 @@ fun MashhoodRoot(ui: UiState, q: Quran, actions: Actions, startTab: Tab = Tab.HO
                     CompositionLocalProvider(LocalMistakes provides remember(ui.link.list) { Mistakes(ui.link.list) }) { MainScreen(ui, q, actions, startTab, startEdit, mushaf) }
                 }
             }
-            if (ui.updateAsk && !ui.intro) ui.update?.let { UpdateDialog(it, ui.updateProgress, actions) }
+            if (ui.updateAsk && !ui.intro) ui.update?.let { UpdateDialog(it, ui.updateProgress, ui.installing, actions) }
         }
     }
 }
@@ -92,7 +92,7 @@ private fun SignInScreen(ui: UiState, actions: Actions) {
 }
 
 @Composable
-private fun UpdateDialog(r: Release, progress: Float?, actions: Actions) {
+private fun UpdateDialog(r: Release, progress: Float?, installing: Boolean, actions: Actions) {
     AlertDialog(
         // وهو بينزل ما يتقفلش بدوسة غلط
         onDismissRequest = { if (progress == null) actions.laterUpdate() },
@@ -101,14 +101,15 @@ private fun UpdateDialog(r: Release, progress: Float?, actions: Actions) {
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (r.notes.isNotBlank()) Text(r.notes)
+                if (installing) Text("بيتحدّث دلوقتي، هيتقفل. افتحه تاني بعد ثواني.", Modifier.padding(top = 10.dp))
                 if (progress != null) {
                     Spacer(Modifier.height(14.dp)); LinearProgressIndicator({ progress }, Modifier.fillMaxWidth())
                     Text("بينزل ${ar((progress * 100).toInt())}٪", Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
-        confirmButton = { if (progress == null) Button({ actions.startUpdate() }) { Text("حدّث دلوقتي") } },
-        dismissButton = { if (progress == null) TextButton({ actions.laterUpdate() }) { Text("بعدين") } },
+        confirmButton = { if (progress == null && !installing) Button({ actions.startUpdate() }) { Text("حدّث دلوقتي") } },
+        dismissButton = { if (progress == null) TextButton({ actions.laterUpdate() }) { Text(if (installing) "إلغاء" else "بعدين") } },
     )
 }
 
@@ -147,6 +148,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     var hadiths by rememberSaveable { mutableStateOf(false) }
     var publisher by rememberSaveable { mutableStateOf(false) }
     var about by rememberSaveable { mutableStateOf(false) }
+    var focus by rememberSaveable { mutableStateOf("") }
     var ramadan by rememberSaveable { mutableStateOf(false) }
     // يفضل مكانه لما الإمام يضيف مقطع ويرجع؛ ويفتح على الليلة
     val nights = remember(ui.today, ui.ramadan == null) { androidx.compose.foundation.lazy.LazyListState(ui.ramadan?.let { Ramadan(q, it, ui.settings.hijriShift).night(ui.today) }?.takeIf { it in 1..Ramadan.NIGHTS } ?: 0) }
@@ -181,7 +183,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
     }
     LaunchedEffect(screen) { Insider.screen(screen) }
     if (hadiths) { HadithScreen(ui.hadiths) { hadiths = false }; return }
-    if (publisher) { PublisherScreen(about) { publisher = false }; return }
+    if (publisher) { PublisherScreen(about, focus) { publisher = false }; return }
     if (seasons) { SeasonsScreen(ui, q, actions) { seasons = false }; return }
     if (ramadan) { RamadanScreen(ui, q, planner, actions, nights, onClose = { ramadan = false }, onAdd = { editing = it to true }, onEdit = { editing = it to false }, onPage = { ms.jump = it; ramadan = false; tab = Tab.MUSHAF }); return }
     praying?.let { PrayerView(it, q, mushaf?.text, { praying = null }) { toMushaf(it) }; return }
@@ -249,12 +251,14 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
             Box(Modifier.fillMaxSize().padding(p).consumeWindowInsets(p), Alignment.TopCenter) {
                 val w = Modifier.widthIn(max = 640.dp).fillMaxSize()
                 saved.SaveableStateProvider(tab) { when (tab) {
-                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { praying = it }, ::toMushaf, { mosque = it to false }, { ramadan = true }, { hadiths = true }, w)
+                Tab.HOME -> HomeScreen(ui, q, planner, actions, add, edit, { tab = Tab.BACKLOG }, { tab = Tab.CALENDAR }, { praying = it }, ::toMushaf, { mosque = it to false }, { ramadan = true }, { hadiths = true }, w) {
+                        HomeFooter(mushaf?.text, { id -> publisher = true; about = false; focus = id }, { publisher = true; about = true; focus = "" })
+                    }
                 Tab.CALENDAR -> CalendarScreen(ui, q, planner, actions, { e, n -> editing = e to n }, ::toMushaf, { praying = it }, { ramadan = true }, w)
                 Tab.MUSHAF -> MushafScreen(ui, q, mushaf, ms, planner, actions, onContinue = { e, n -> editing = (if (n && e.status == Status.BACKLOG && e.prayer == Prayer.ANY) e.copy(prayer = prayerNow(), date = ui.today.toString(), status = Status.DONE) else e) to n }, onEntry = { looking = it }, w, onSettings = openSettings, onPray = { praying = it })
                 Tab.LOG -> LogScreen(ui, q, planner, actions, edit, ::toMushaf, w)
                 Tab.BACKLOG -> BacklogScreen(ui, q, actions, add, edit, ::toMushaf, w)
-                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, { publisher = true; about = false }, { publisher = true; about = true }, { hadiths = true }, { seasons = true }, mushaf?.text, w)
+                Tab.SETTINGS -> SettingsScreen(ui, q, planner, actions, { x, n -> mosque = x to n }, { publisher = true; about = false; focus = "" }, { publisher = true; about = true; focus = "" }, { hadiths = true }, { seasons = true }, mushaf?.text, w)
                 } }
             }
         }

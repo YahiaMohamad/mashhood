@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- التحديث من داخل التطبيق: فتح مثبّت أندرويد لملف APK المنزَّل -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- تحديث التطبيق لنفسه من غير شاشة تأكيد (أندرويد 12+) -->
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- تطبيقاتنا التانية، عشان زرار «افتح» يعرف إنها متثبتة -->
     <queries>
@@ -45,6 +47,7 @@
             </intent-filter>
         </activity>
 
+        <receiver android:name=".InstallReceiver" android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

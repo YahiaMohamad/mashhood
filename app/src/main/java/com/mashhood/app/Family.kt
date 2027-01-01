@@ -1,5 +1,11 @@
 package com.mashhood.app
 
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.graphics.ColorFilter
 import android.content.Context
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -85,15 +91,15 @@ object Family {
 }
 
 @Composable
-private fun CatalogImage(path: String, modifier: Modifier) {
+fun CatalogImage(path: String, modifier: Modifier, filter: ColorFilter? = null) {
     val c = LocalContext.current
     val b by produceState<ImageBitmap?>(null, path) { value = Family.image(c, path) }
-    b?.let { Image(it, null, modifier, contentScale = ContentScale.Fit) }
+    b?.let { Image(it, null, modifier, contentScale = ContentScale.Fit, colorFilter = filter) }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PublisherScreen(about: Boolean, onClose: () -> Unit) {
+fun PublisherScreen(about: Boolean, focus: String = "", onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     val ctx = LocalContext.current; val dim = MaterialTheme.colorScheme.onSurfaceVariant
     val catalog by produceState(Family.local(ctx)) { Family.refresh(ctx)?.let { value = it } }
@@ -105,7 +111,14 @@ fun PublisherScreen(about: Boolean, onClose: () -> Unit) {
         contentWindowInsets = WindowInsets.safeDrawing, containerColor = MaterialTheme.colorScheme.background,
         topBar = { AppBar(onBack = onClose) { BarTitle(if (about) "عن الناشر" else "تطبيقاتنا") } },
     ) { pad ->
-        LazyColumn(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val list = rememberLazyListState()
+        // جاي من أيقونة تطبيق في الرئيسية: نقف على كارته
+        var jumped by rememberSaveable { mutableStateOf(false) }
+        LaunchedEffect(catalog) {
+            val i = catalog?.others(ctx.packageName)?.indexOfFirst { it.id == focus } ?: -1
+            if (!jumped && i >= 0) { list.scrollToItem(i); jumped = true }
+        }
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad), contentPadding = PaddingValues(16.dp, 4.dp, 16.dp, 32.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             val c = catalog ?: return@LazyColumn
             // «عن الناشر»: التعريف فوق وبعده الكروت. «تطبيقاتنا»: الكروت بس (§1.5)
             if (about) item {

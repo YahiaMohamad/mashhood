@@ -23,10 +23,13 @@ data class Release(val build: Int, val name: String, val notes: String, val url:
  * (مش من الـ API، لأن له حد طلبات لكل شبكة). بعد التنزيل نتأكد من بصمة الملف ثم نفتح مثبّت أندرويد.
  */
 class Updater(private val context: Context) {
-    suspend fun newer(): Release? = withContext(Dispatchers.IO) {
-        val c = open("$BASE/version.json")
-        try { parse(c.inputStream.use { String(it.readBytes(), Charsets.UTF_8) }).takeIf { it.build > BuildConfig.VERSION_CODE } }
-        finally { c.disconnect() }
+    /** [beta]: يشوف النسخة التجريبية كمان وياخد الأحدث (family.md §1-د) */
+    suspend fun newer(beta: Boolean = false): Release? = withContext(Dispatchers.IO) {
+        fun read(url: String) = runCatching { parse(source(url).first.use { String(it.readBytes(), Charsets.UTF_8) }) }
+        val stable = read("$BASE/version.json")
+        val found = listOfNotNull(stable.getOrNull(), if (beta) read(BETA).getOrNull() else null)
+        if (found.isEmpty()) stable.getOrThrow()
+        found.maxByOrNull { it.build }?.takeIf { it.build > BuildConfig.VERSION_CODE }
     }
 
     suspend fun download(r: Release, onProgress: (Float) -> Unit): File {
@@ -80,6 +83,7 @@ class Updater(private val context: Context) {
     companion object {
         const val PAGE = "https://github.com/YahiaMohamad/mashhood/releases/latest"
         private const val BASE = "$PAGE/download"
+        const val BETA = "https://github.com/YahiaMohamad/mashhood/releases/download/beta/version.json"
 
         fun parse(json: String): Release {
             val o = JSONObject(json)

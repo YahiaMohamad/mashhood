@@ -1,5 +1,7 @@
 package com.mashhood.app
 
+import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -96,7 +98,7 @@ fun DayPicker(initial: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> 
 
 // ---------- الرئيسية ----------
 @Composable
-fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, openRamadan: () -> Unit, openHadiths: () -> Unit, modifier: Modifier) {
+fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (Entry) -> Unit, edit: (Entry) -> Unit, openBacklog: () -> Unit, openCalendar: () -> Unit, pray: (Entry) -> Unit, onMushaf: (Entry) -> Unit, openMosque: (Mosque) -> Unit, openRamadan: () -> Unit, openHadiths: () -> Unit, modifier: Modifier, footer: @Composable () -> Unit = {}) {
     val t = ui.today
     val planned = ui.entries.filter { it.status == Status.PLANNED && it.day != null }.sortedWith(compareBy({ it.date }, { it.prayer.ordinal }))
     val late = planned.filter { it.day!! < t }
@@ -159,6 +161,7 @@ fun HomeScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, add: (
                 if (parts.isNotEmpty()) Text(parts.joinToString("، و"), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+        item("footer") { footer() }
     }
 }
 
@@ -402,6 +405,13 @@ fun SettingsScreen(ui: UiState, q: Quran, planner: Planner, actions: Actions, op
                 Text("التطبيق", style = MaterialTheme.typography.titleMedium)
                 FilledTonalButton({ actions.checkUpdate() }, Modifier.padding(top = 6.dp), enabled = !ui.checkingUpdate) { Text(if (ui.checkingUpdate) "بيدوّر…" else "شوف لو فيه تحديث") }
                 Text("الإصدار \u2066${ui.version}\u2069", color = dim, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp).toggleable(ui.beta, role = Role.Switch) { actions.setBeta(it) }, verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("النسخ التجريبية", style = MaterialTheme.typography.bodyLarge)
+                        Text("تحديثات بتوصلك قبل الناس، وممكن يبقى فيها غلط.", color = dim, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(ui.beta, null)
+                }
                 TextButton({ actions.showIntro() }, contentPadding = PaddingValues(0.dp)) { Text("اشرح لي التطبيق") }
                 TextButton(openAbout, contentPadding = PaddingValues(0.dp)) { Text("عن الناشر") }
                 TextButton({

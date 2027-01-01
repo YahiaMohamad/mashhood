@@ -12,6 +12,8 @@ concurrency:
 
 jobs:
   build:
+    # «promote: test-N» مافيهوش بناء: نفس الملف اللي اتجرّب
+    if: ${{ !startsWith(github.event.head_commit.message, 'promote:') }}
     runs-on: ubuntu-latest
     env:
       KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -51,15 +53,44 @@ jobs:
         with: { name: mashhood-apk, path: mashhood.apk }
 
       - name: Publish
-        # ينزل للناس بس لما رسالة الـ commit تبدأ بـ release:
-        if: startsWith(github.event.head_commit.message, 'release:')
+        # release: ينزل للناس. test: للي فعّل «النسخ التجريبية» بس (claude/family.md §1-د)
+        if: startsWith(github.event.head_commit.message, 'release:') || startsWith(github.event.head_commit.message, 'test:')
         env:
           GH_TOKEN: ${{ github.token }}
+          MESSAGE: ${{ github.event.head_commit.message }}
         run: |
-          TAG="build-$GITHUB_RUN_NUMBER"
           VER=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
-          jq -n --argjson build "$GITHUB_RUN_NUMBER" --arg name "$VER" --rawfile notes release-notes.txt \
+          case "$MESSAGE" in
+            test:*) TAG="test-$GITHUB_RUN_NUMBER"; NAME="$VER (تجربة $GITHUB_RUN_NUMBER)" ;;
+            *) TAG="build-$GITHUB_RUN_NUMBER"; NAME="$VER" ;;
+          esac
+          jq -n --argjson build "$GITHUB_RUN_NUMBER" --arg name "$NAME" --rawfile notes release-notes.txt \
             --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/mashhood.apk" \
             --arg sha "$(sha256sum mashhood.apk | cut -d' ' -f1)" --argjson size "$(stat -c %s mashhood.apk)" \
             '{build:$build,name:$name,notes:($notes|rtrimstr("\n")),url:$url,sha256:$sha,size:$size}' > version.json
-          gh release create "$TAG" mashhood.apk version.json --target "$GITHUB_SHA" --latest --title "مشهود $VER" --notes-file release-notes.txt
+          if [[ "$TAG" == build-* ]]; then
+            gh release create "$TAG" mashhood.apk version.json --target "$GITHUB_SHA" --latest --title "مشهود $VER" --notes-file release-notes.txt
+          else
+            gh release create "$TAG" mashhood.apk version.json --target "$GITHUB_SHA" --prerelease --latest=false --title "مشهود $NAME" --notes-file release-notes.txt
+            # رابط ثابت للنسخة التجريبية الحالية
+            gh release view beta >/dev/null 2>&1 || gh release create beta --target "$GITHUB_SHA" --prerelease --latest=false --title "التجريبية" --notes "ملف النسخة التجريبية الحالية."
+            gh release upload beta version.json --clobber
+          fi
+
+  # «promote: test-N» يدّي للناس كلها نفس الملف اللي اتجرّب
+  promote:
+    if: ${{ startsWith(github.event.head_commit.message, 'promote:') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Make the tried build the latest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          TAG=$(printf '%s' "$MESSAGE" | head -1 | grep -oE 'test-[0-9]+')
+          # الملف نفسه، بس من غير كلمة «تجربة» في الاسم
+          gh release download "$TAG" -p version.json
+          jq '.name |= sub(" \\(تجربة [0-9]+\\)$"; "")' version.json > v && mv v version.json
+          gh release upload "$TAG" version.json --clobber
+          gh release edit "$TAG" --prerelease=false --latest
