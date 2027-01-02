@@ -65,26 +65,19 @@ fun layoutPage(slots: List<Slot>, page: Int, face: Typeface, glyphs: Boolean, le
     return PageLayout(out, lineH, top, size, glyphs)
 }
 
-/** مقطع معلَّم على الهامش */
-class Mark(val entry: Entry, val color: Color, val lane: Int, val faded: Boolean)
+/** لون الركعة التانية: رملي، عشان يتفرّق عن لون أي صلاة */
+val SecondFill = Color(0xFFD9BC63)
+private val SecondInk = Color(0xFF8A6D12)
 
-/** توزيع المقاطع على مسارات في الهامش عشان ما تركبش على بعض */
-fun marksOf(entries: List<Entry>, color: (Entry) -> Color, q: Quran): List<Mark> {
-    val lanes = ArrayList<ArrayList<Entry>>()
-    return entries.filter { it.complete }.inMushafOrder(q).map { e ->
-        fun hit(o: Entry) = q.page(o.surah, o.from) <= q.page(e.surah, e.to) && q.page(e.surah, e.from) <= q.page(o.surah, o.to) &&
-            o.surah == e.surah && o.from <= e.to && e.from <= o.to
-        var i = lanes.indexOfFirst { l -> l.none(::hit) }
-        if (i < 0) { lanes += ArrayList<Entry>(); i = lanes.size - 1 }
-        lanes[i] += e
-        Mark(e, color(e), minOf(i, 2), e.status == Status.DONE)
-    }
-}
+/** الآيات اللي المقطع بيغطيها في كل سورة: سورته، ولو التانية سورة قصيرة فهي كمان */
+fun Entry.ranges(q: Quran): List<Pair<Int, IntRange>> = listOfNotNull(surah to from..to, if (short > 0) short to 1..q.surah(short).count else null)
+
+fun Entry.onPage(page: PageData, q: Quran): Boolean = complete && ranges(q).any { (s, r) -> page.words.any { it.surah == s && it.ayah in r } }
 
 @Composable
 fun MushafPageView(
-    page: Int, mushaf: MushafText, q: Quran, face: Typeface?, marks: List<Mark>, sel: Selection?, selColor: Color, bounds: Boolean, mistakes: Mistakes, onMistake: (Word, List<Mistake>) -> Unit,
-    onAyah: (Int, Int) -> Unit, onMark: (Entry) -> Unit, onBound: (surah: Int, from: Int, to: Int) -> Unit, modifier: Modifier,
+    page: Int, mushaf: MushafText, q: Quran, face: Typeface?, sel: Selection?, selColor: Color, focus: Entry?, focusColor: Color, reveal: Entry?, bounds: Boolean, mistakes: Mistakes, onMistake: (Word, List<Mistake>) -> Unit,
+    onAyah: (Int, Int) -> Unit, onBound: (surah: Int, from: Int, to: Int) -> Unit, modifier: Modifier,
 ) {
     val ctx = LocalContext.current; val den = LocalDensity.current
     val hafs = remember { ResourcesCompat.getFont(ctx, R.font.hafs)!! }
@@ -96,31 +89,24 @@ fun MushafPageView(
         val natural = textW * 0.108f; val lineH = maxOf(natural, minOf(natural * 1.16f, constraints.maxHeight / 15.4f))
         val h = lineH * 15.4f; val top = if (page <= 2) lineH * 3.2f else lineH * 0.2f
         val layout = remember(page, face, w, lineH) { layoutPage(slots, page, face ?: hafs, face != null, side, textW, lineH, top) }
-        val shown = marks.filter { m -> layout.words.any { it.word.surah == m.entry.surah && it.word.ayah in m.entry.from..m.entry.to } }
         val ticks = remember(layout, bounds) {
             if (!bounds) emptyList() else layout.words.filter { it.word.ayahStart && (q.isRubStart(it.word.surah, it.word.ayah) || q.isRukuStart(it.word.surah, it.word.ayah)) }
         }
-        val laneW = with(den) { 9.dp.toPx() }
-        fun laneX(l: Int) = w - side + with(den) { 7.dp.toPx() } + l * laneW
         val wrong = remember(layout, mistakes) { layout.words.mapNotNull { w -> mistakes.at(w.word).takeIf { it.isNotEmpty() }?.let { w to it } } }
         val dark = LocalDark.current; val wrongNow by rememberUpdatedState(wrong); val tapWrong by rememberUpdatedState(onMistake); val picking by rememberUpdatedState(sel != null)
-        val tapAyah by rememberUpdatedState(onAyah); val tapMark by rememberUpdatedState(onMark); val tapBound by rememberUpdatedState(onBound); val now by rememberUpdatedState(shown)
-        // لوحة التحديد بتقصّر المساحة: لو أول المقطع استخبى تحتها، الصفحة تطلع لحده
+        val tapAyah by rememberUpdatedState(onAyah); val tapBound by rememberUpdatedState(onBound)
+        // الصفحة ما تتحركش من نفسها أبدًا وانت بتدوس. المرة الوحيدة: مقطع اتفتح من بره، والشاشة أقصر من الصفحة
         val scroll = rememberScrollState(); val view = constraints.maxHeight
-        LaunchedEffect(layout, view, sel?.entry?.surah, sel?.entry?.from) {
-            val e = sel?.entry ?: return@LaunchedEffect
+        LaunchedEffect(layout, reveal?.id) {
+            val e = reveal ?: return@LaunchedEffect
             val b = layout.words.firstOrNull { it.word.surah == e.surah && it.word.ayah == e.from && it.word.ayahStart }?.box ?: return@LaunchedEffect
-            if (b.bottom + lineH * 3 > scroll.value + view || b.top < scroll.value) scroll.animateScrollTo((b.top - lineH).toInt().coerceAtLeast(0))
+            if (b.bottom > view) scroll.scrollTo((b.top - lineH).toInt().coerceAtLeast(0))
         }
         Box(Modifier.fillMaxWidth().fillMaxHeight().verticalScroll(scroll)) {
             Canvas(
                 Modifier.fillMaxWidth().height(with(den) { h.toDp() }).pointerInput(layout) {
                     detectTapGestures { o ->
-                        if (o.x > w - side) {
-                            // الهامش اليمين: أقواس المقاطع
-                            now.mapNotNull { m -> layout.rects(m.entry.surah, m.entry.from..m.entry.to).takeIf { r -> r.any { o.y in it.top..it.bottom } }?.let { m } }
-                                .minByOrNull { kotlin.math.abs(laneX(it.lane) - o.x) }?.let { tapMark(it.entry) }
-                        } else if (o.x < side) {
+                        if (o.x < side) {
                             // الهامش الشمال: حدود الأرباع والركوعات
                             ticks.firstOrNull { o.y in it.box.top - lineH / 2..it.box.bottom + lineH / 2 }?.word?.let { t ->
                                 if (q.isRubStart(t.surah, t.ayah)) tapBound(t.surah, t.ayah, q.rubEnd(t.surah, t.ayah)) else tapBound(t.surah, t.ayah, q.rukuEnd(t.surah, t.ayah))
@@ -134,7 +120,7 @@ fun MushafPageView(
                 }.semantics { contentDescription = "صفحة ${ar(page)}" },
             ) {
                 // 1) التظليل تحت النص
-                sel?.entry?.let { e -> selection(e, layout, selColor) }
+                sel?.entry?.let { e -> selection(e, layout, selColor) } ?: focus?.let { passage(it, layout, q, focusColor) }
                 for ((w, l) in wrong) {
                     val b = w.box; val y = b.top + b.height * 0.08f; val hh = b.height * 0.84f; val types = l.map { it.type }.distinct(); val bar = 3.dp.toPx()
                     drawRect(l.last().type.fill, Offset(b.left, y), Size(b.width, hh))
@@ -143,7 +129,8 @@ fun MushafPageView(
                 // 2) النص
                 drawText(layout, slots, page, face ?: hafs, hafs, mushaf, q, ink, accent, side, textW, lineH, top, if (dark) wrong.mapTo(HashSet()) { it.first } else emptySet())
                 // 3) الأقواس والعلامات
-                for (m in shown) if (m.entry.id != sel?.entry?.id) bracket(m, layout, laneX(m.lane))
+                val pinFace = ResourcesCompat.getFont(ctx, R.font.plex_bold)
+                sel?.entry?.let { pins(it, layout, q, selColor, selColor, pinFace) } ?: focus?.let { pins(it, layout, q, focusColor, SecondInk, pinFace) }
                 val small = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = ResourcesCompat.getFont(ctx, R.font.plex_medium); textSize = 9.5.dp.toPx(); textAlign = Paint.Align.CENTER }
                 for (t in ticks) {
                     val rub = q.isRubStart(t.word.surah, t.word.ayah)
@@ -163,47 +150,59 @@ fun MushafPageView(
     }
 }
 
+private fun DrawScope.fill(l: PageLayout, surah: Int, range: IntRange, c: Color) {
+    for (b in l.rects(surah, range)) drawRoundRect(c, Offset(b.left, b.top + b.height * 0.06f), Size(b.width, b.height * 0.88f), CornerRadius(5.dp.toPx()))
+}
+
+private fun DrawScope.repeatedLine(e: Entry, l: PageLayout, c: Color) {
+    if (e.repeated > 0) for (b in l.rects(e.surah, e.secondStart..e.stop)) drawLine(c, Offset(b.left, b.bottom - 3.dp.toPx()), Offset(b.right, b.bottom - 3.dp.toPx()), 2.5.dp.toPx())
+}
+
+/** اللي بيتحدد دلوقتي: لون واحد، والركعة التانية أفتح */
 private fun DrawScope.selection(e: Entry, l: PageLayout, c: Color) {
-    val r = CornerRadius(5.dp.toPx())
-    fun fill(range: IntRange, alpha: Float) { for (b in l.rects(e.surah, range)) drawRoundRect(c.copy(alpha = alpha), Offset(b.left, b.top + b.height * 0.06f), Size(b.width, b.height * 0.88f), r) }
     val to = if (e.to > 0) e.to else e.from
     if (e.stop > 0) {
-        fill(e.from..e.stop, 0.24f); fill(e.stop + 1..to, 0.10f)
-        // الآيات اللي هتتعاد: خط تحتها
-        if (e.repeated > 0) for (b in l.rects(e.surah, e.secondStart..e.stop)) drawLine(c, Offset(b.left, b.bottom - 3.dp.toPx()), Offset(b.right, b.bottom - 3.dp.toPx()), 2.5.dp.toPx())
-        stopSign(e, l, c)
-    } else fill(e.from..to, 0.18f)
-    edges(e, l, c, 3.dp.toPx())
+        fill(l, e.surah, e.from..e.stop, c.copy(alpha = 0.24f)); fill(l, e.surah, e.stop + 1..to, c.copy(alpha = 0.10f))
+        repeatedLine(e, l, c)
+    } else fill(l, e.surah, e.from..to, c.copy(alpha = 0.18f))
 }
 
-/** شرطة مايلة عند أول المقطع، وعكسها عند آخره، كأنهم حاضنينه */
-private fun DrawScope.edges(e: Entry, l: PageLayout, c: Color, w: Float) {
-    val a = l.words.firstOrNull { it.word.surah == e.surah && it.word.ayah == e.from && it.word.ayahStart }
-    val z = l.words.firstOrNull { it.word.surah == e.surah && it.word.ayah == e.to && it.word.end }
-    val lean = 3.5.dp.toPx()
-    a?.box?.let { b -> val x = b.right + 1.dp.toPx(); drawLine(c, Offset(x - lean, b.top + b.height * 0.04f), Offset(x + lean, b.bottom - b.height * 0.04f), w, StrokeCap.Round) }
-    z?.box?.let { b -> val x = b.left - 1.dp.toPx(); drawLine(c, Offset(x + lean, b.top + b.height * 0.04f), Offset(x - lean, b.bottom - b.height * 0.04f), w, StrokeCap.Round) }
+/** المقطع المختار من الشريط: الأولى بلون صلاته، والتانية رملي */
+private fun DrawScope.passage(e: Entry, l: PageLayout, q: Quran, c: Color) {
+    val first = c.copy(alpha = 0.2f); val second = SecondFill.copy(alpha = 0.4f)
+    when {
+        e.short > 0 -> { fill(l, e.surah, e.from..e.to, first); fill(l, e.short, 1..q.surah(e.short).count, second) }
+        e.stop > 0 -> { fill(l, e.surah, e.from..e.stop, first); fill(l, e.surah, e.stop + 1..e.to, second); repeatedLine(e, l, c) }
+        else -> fill(l, e.surah, e.from..e.to, first)
+    }
 }
 
-/** علامة الركوع: مثلث صغير تحت آخر آية في الركعة الأولى */
-private fun DrawScope.stopSign(e: Entry, l: PageLayout, c: Color) {
-    val z = l.words.firstOrNull { it.word.surah == e.surah && it.word.ayah == e.stop && it.word.end }?.box ?: return
-    val s = 5.dp.toPx(); val x = z.center.x; val y = z.bottom - 1.dp.toPx()
-    drawPath(androidx.compose.ui.graphics.Path().apply { moveTo(x, y - s * 1.3f); lineTo(x - s, y); lineTo(x + s, y); close() }, c)
-}
-
-private fun DrawScope.bracket(m: Mark, l: PageLayout, x: Float) {
-    val e = m.entry; val rs = l.rects(e.surah, e.from..e.to).ifEmpty { return }
-    val c = m.color.copy(alpha = if (m.faded) 0.45f else 1f)
-    val y0 = rs.minOf { it.top } + 4.dp.toPx(); val y1 = rs.maxOf { it.bottom } - 4.dp.toPx(); val t = 5.dp.toPx(); val w = 2.dp.toPx()
-    val here = l.words.filter { it.word.surah == e.surah }
-    val starts = here.any { it.word.ayah == e.from && it.word.ayahStart }; val ends = here.any { it.word.ayah == e.to && it.word.end }
-    drawLine(c, Offset(x, y0 + if (starts) t else 0f), Offset(x, y1 - if (ends) t else 0f), w, StrokeCap.Round)
-    // الطرف المايل ناحية النص يظهر بس لو المقطع بيبدأ أو بيخلص في الصفحة دي
-    if (starts) drawLine(c, Offset(x, y0 + t), Offset(x - t, y0), w, StrokeCap.Round)
-    if (ends) drawLine(c, Offset(x, y1 - t), Offset(x - t, y1), w, StrokeCap.Round)
-    edges(e, l, c, 2.dp.toPx())
-    if (e.stop > 0) stopSign(e, l, c)
+/** «بداية» و«ركوع» و«نهاية» مكتوبين على الآية نفسها */
+private fun DrawScope.pins(e: Entry, l: PageLayout, q: Quran, c: Color, secondInk: Color, face: Typeface?) {
+    val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = face; textSize = 9.5.dp.toPx(); textAlign = Paint.Align.CENTER; color = android.graphics.Color.WHITE }
+    val back = Paint(Paint.ANTI_ALIAS_FLAG)
+    fun word(s: Int, a: Int, start: Boolean) = l.words.firstOrNull { it.word.surah == s && it.word.ayah == a && if (start) it.word.ayahStart else it.word.end }?.box
+    fun pin(b: Rect?, start: Boolean, label: String, color: Color) {
+        b ?: return
+        val x = if (start) b.right else b.left; val y = if (start) b.top + 2.dp.toPx() else b.bottom - 2.dp.toPx()
+        drawLine(color, Offset(x, b.top + 2.dp.toPx()), Offset(x, b.bottom - 2.dp.toPx()), 3.dp.toPx(), StrokeCap.Round)
+        drawCircle(color, 4.5.dp.toPx(), Offset(x, y))
+        val half = text.measureText(label) / 2 + 5.dp.toPx(); val h = 7.5.dp.toPx()
+        val cx = (x + (if (start) -(half + 5.dp.toPx()) else half + 5.dp.toPx())).coerceIn(half, size.width - half)
+        val cy = y.coerceAtLeast(h)
+        back.color = color.toArgb()
+        drawContext.canvas.nativeCanvas.drawRoundRect(cx - half, cy - h, cx + half, cy + h, h, h, back)
+        drawContext.canvas.nativeCanvas.drawText(label, cx, cy - (text.fontMetrics.ascent + text.fontMetrics.descent) / 2, text)
+    }
+    pin(word(e.surah, e.from, true), true, "بداية", c)
+    val two = e.short > 0 || e.stop > 0 && (e.stop < e.to || e.repeated > 0)
+    val stopHere = two && e.short == 0 && word(e.surah, e.stop, false) != null
+    if (stopHere) pin(word(e.surah, e.stop, false), false, "ركوع", c)
+    // «ركعة ٢» لما الركوع مش باين في الصفحة، أو التانية بتعيد آيات أو سورة تانية
+    if (e.short > 0) pin(word(e.short, 1, true), true, "ركعة ٢", secondInk)
+    else if (two && (e.repeated > 0 || !stopHere)) pin(word(e.surah, e.secondStart, true), true, "ركعة ٢", secondInk)
+    if (e.short > 0) pin(word(e.short, q.surah(e.short).count, false), false, "نهاية", secondInk)
+    else if (e.to > 0) pin(word(e.surah, e.to, false), false, if (e.stop == e.to && e.repeated == 0) "ركوع" else "نهاية", c)
 }
 
 private fun DrawScope.drawText(

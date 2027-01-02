@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
@@ -241,7 +242,7 @@ private fun MainScreen(ui: UiState, q: Quran, actions: Actions, startTab: Tab, s
                 )
             },
             bottomBar = {
-                if (!wide && tab != Tab.SETTINGS) NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceContainer) {
+                if (!wide && tab != Tab.SETTINGS && !(tab == Tab.MUSHAF && ms.picking)) NavigationBar(Modifier.onSizeChanged { ms.bar = it.height }, containerColor = MaterialTheme.colorScheme.surfaceContainer) {
                     for (t in sections) NavigationBarItem(tab == t, { go(t) }, { icon(t) }, label = { label(t) })
                 }
             },

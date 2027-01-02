@@ -157,9 +157,4 @@ class LogicTest {
         val l = listOf(e("الملك", 1, 30), e("إبراهيم", 0, 52), e("إبراهيم", 18, 27), e("البقرة", 255, 256, short = 112), e("آل عمران", 138, 163))
         assertEquals(listOf("البقرة", "آل عمران", "إبراهيم", "إبراهيم", "الملك"), l.inMushafOrder(q).map { q.surah(it.surah).name }); assertEquals(listOf(18, 0), l.inMushafOrder(q).filter { it.surah == 14 }.map { it.from })
     }
-
-    @Test fun lanes() {
-        val a = e("نوح", 1, 28); val b = e("نوح", 5, 10); val c = e("الملك", 1, 30)
-        val k = marksOf(listOf(a, b, c, e("الإنسان", 0, 31)), { androidx.compose.ui.graphics.Color.Red }, q); assertEquals(3, k.size); assertEquals(0, k.first { it.entry.surah == 67 }.lane); assertNotEquals(k.first { it.entry.from == 5 }.lane, k.first { it.entry.surah == 71 && it.entry.from == 1 }.lane)
-    }
 }
