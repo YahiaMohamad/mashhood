@@ -123,7 +123,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         UiState(theme = runCatching { ThemeMode.valueOf(prefs.getString("theme", "")!!) }.getOrDefault(ThemeMode.SYSTEM),
             hadiths = Hadith.parse(app.assets.open("hadith.json").bufferedReader().use { it.readText() }),
             hadithDay = HadithDay(prefs.getInt("hadithIndex", -1), prefs.getLong("hadithDay", Long.MIN_VALUE), prefs.getBoolean("hadithClosed", false)),
-            page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = prefs.getBoolean("fontsHint", false), beta = prefs.getBoolean("beta", false),
+            page = prefs.getInt("page", 1).coerceIn(1, MushafText.PAGES), downloadHintClosed = hintSnoozed(prefs.getLong("fontsHintAt", 0), System.currentTimeMillis()), beta = prefs.getBoolean("beta", false),
             intro = !prefs.getBoolean("introSeen", false) && cloud.account.value == null && !cloud.state.value.guest),
     )
     val ui: StateFlow<UiState> = combine(local, cloud.account, cloud.state, m.tathbeet.state) { l, a, c, t -> l.copy(account = a, cloud = c, link = t) }
@@ -174,6 +174,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     fun onForeground() {
         cloud.retryMove()
         autoDownload()
+        local.update { it.copy(downloadHintClosed = hintSnoozed(prefs.getLong("fontsHintAt", 0), System.currentTimeMillis())) }
         local.update { it.copy(now = LocalDateTime.now()) }
         turnHadith()
         waitingApk?.let { if (it.exists() && updater.canInstall()) install(it) }
@@ -275,7 +276,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         local.update { it.copy(hadithDay = d) }
     }
     override fun closeHadith() { prefs.edit { putBoolean("hadithClosed", true) }; local.update { it.copy(hadithDay = it.hadithDay.copy(closed = true)) } }
-    override fun closeDownloadHint() { prefs.edit { putBoolean("fontsHint", true) }; local.update { it.copy(downloadHintClosed = true) } }
+    override fun closeDownloadHint() { prefs.edit { putLong("fontsHintAt", System.currentTimeMillis()) }; local.update { it.copy(downloadHintClosed = true) } }
     private fun setUnmetered(free: Boolean) {
         if (free == unmetered) return
         unmetered = free
@@ -413,3 +414,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
 
 /** ينزل المصحف من غير ما حد يطلب: لسه ناقص، والشبكة مش على الباقة، والمستخدم ما وقّفوش */
 fun autoMushaf(fonts: Int, unmetered: Boolean, stopped: Boolean) = fonts < MushafText.PAGES && unmetered && !stopped
+
+/** «بعدين» بتسكّت تنبيه تنزيل المصحف ٣ أيام، ويرجع لحد ما ينزل */
+fun hintSnoozed(at: Long, now: Long) = now - at in 0 until 3 * 86_400_000L

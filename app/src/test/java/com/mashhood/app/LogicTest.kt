@@ -162,4 +162,10 @@ class LogicTest {
         assertTrue(autoMushaf(0, unmetered = true, stopped = false)); assertTrue(autoMushaf(603, true, false))
         assertFalse(autoMushaf(604, true, false)); assertFalse(autoMushaf(0, unmetered = false, stopped = false)); assertFalse(autoMushaf(0, true, stopped = true))
     }
+
+    @Test fun mushafReminderComesBack() {
+        val day = 86_400_000L; val now = 100 * day
+        assertTrue(hintSnoozed(now, now)); assertTrue(hintSnoozed(now - 2 * day, now))
+        assertFalse(hintSnoozed(now - 3 * day, now)); assertFalse(hintSnoozed(0, now))
+    }
 }

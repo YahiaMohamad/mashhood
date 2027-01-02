@@ -185,8 +185,8 @@ private fun DownloadStrip(ui: UiState, actions: Actions) {
         }
         LinearProgressIndicator({ ui.fonts / MushafText.PAGES.toFloat() }, Modifier.fillMaxWidth())
     } else if (!ui.downloadHintClosed) Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("نزّل المصحف كله، ٨٥ ميجا", Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelMedium)
-        TextButton({ actions.closeDownloadHint(); actions.downloadMushaf() }) { Text("نزّل") }
+        Text("نزّل المصحف عشان يفتح من غير نت، ٨٥ ميجا", Modifier.weight(1f), color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.labelMedium)
+        TextButton({ actions.downloadMushaf() }) { Text("نزّل") }
         TextButton({ actions.closeDownloadHint() }) { Text("بعدين") }
     }
 }
