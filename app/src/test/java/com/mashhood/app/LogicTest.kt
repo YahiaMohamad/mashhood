@@ -157,4 +157,9 @@ class LogicTest {
         val l = listOf(e("الملك", 1, 30), e("إبراهيم", 0, 52), e("إبراهيم", 18, 27), e("البقرة", 255, 256, short = 112), e("آل عمران", 138, 163))
         assertEquals(listOf("البقرة", "آل عمران", "إبراهيم", "إبراهيم", "الملك"), l.inMushafOrder(q).map { q.surah(it.surah).name }); assertEquals(listOf(18, 0), l.inMushafOrder(q).filter { it.surah == 14 }.map { it.from })
     }
+
+    @Test fun mushafDownloadsByItself() {
+        assertTrue(autoMushaf(0, unmetered = true, stopped = false)); assertTrue(autoMushaf(603, true, false))
+        assertFalse(autoMushaf(604, true, false)); assertFalse(autoMushaf(0, unmetered = false, stopped = false)); assertFalse(autoMushaf(0, true, stopped = true))
+    }
 }

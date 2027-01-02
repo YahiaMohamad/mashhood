@@ -134,11 +134,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     private var download: kotlinx.coroutines.Job? = null
     private var waitingApk: File? = null
     private var lastCheck = 0L
+    /** عدد الصفحات الموجودة اتعدّ فعلًا، والشبكة الحالية مش محسوبة على الباقة */
+    private var counted = false
+    private var unmetered = false
+    private var autoRunning = false
 
     init {
         viewModelScope.launch {
             val (src, n) = withContext(Dispatchers.IO) { MushafText(app.assets.open("mushaf.txt").bufferedReader().use { it.readLines() }, quran) to m.fonts.count() }
             local.update { it.copy(fonts = n) }
+            counted = true; autoDownload()
             mushaf.value = MushafSource(src) { p -> m.fonts.face(p).also { f -> if (f != null && local.value.fonts < MushafText.PAGES && download == null) countFonts() } }
         }
         viewModelScope.launch { cloud.account.collect { Insider.user(it?.email.orEmpty()) } }
@@ -148,7 +153,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         runCatching {
             app.getSystemService(android.net.ConnectivityManager::class.java).registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) { local.update { it.copy(online = true) } }
-                override fun onLost(network: android.net.Network) { local.update { it.copy(online = false) } }
+                override fun onLost(network: android.net.Network) { local.update { it.copy(online = false) }; viewModelScope.launch { setUnmetered(false) } }
+                override fun onCapabilitiesChanged(network: android.net.Network, caps: android.net.NetworkCapabilities) {
+                    val free = caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+                    viewModelScope.launch { setUnmetered(free) }
+                }
             })
         }
         // الساعة تتحرك والتطبيق مفتوح: اليوم الجديد، والمغرب
@@ -164,6 +173,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     /** كل ما التطبيق يرجع للشاشة: اليوم ممكن اتغيّر، والتثبيت ممكن بقى مسموح، ونشوف التحديث كل كام ساعة */
     fun onForeground() {
         cloud.retryMove()
+        autoDownload()
         local.update { it.copy(now = LocalDateTime.now()) }
         turnHadith()
         waitingApk?.let { if (it.exists() && updater.canInstall()) install(it) }
@@ -266,17 +276,33 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
     }
     override fun closeHadith() { prefs.edit { putBoolean("hadithClosed", true) }; local.update { it.copy(hadithDay = it.hadithDay.copy(closed = true)) } }
     override fun closeDownloadHint() { prefs.edit { putBoolean("fontsHint", true) }; local.update { it.copy(downloadHintClosed = true) } }
-    override fun stopDownload() { download?.cancel() }
-    override fun downloadMushaf() {
+    private fun setUnmetered(free: Boolean) {
+        if (free == unmetered) return
+        unmetered = free
+        // الواي فاي راح والتنزيل كان من نفسه: نقف عشان ما يسحبش من الباقة
+        if (free) autoDownload() else if (autoRunning) download?.cancel()
+    }
+
+    /** المصحف ينزل لوحده على الواي فاي، إلا لو المستخدم وقّفه بإيده */
+    private fun autoDownload() {
+        if (counted && autoMushaf(local.value.fonts, unmetered, prefs.getBoolean("fontsStopped", false))) startDownload(auto = true)
+    }
+
+    override fun stopDownload() { prefs.edit { putBoolean("fontsStopped", true) }; download?.cancel() }
+    override fun downloadMushaf() { prefs.edit { putBoolean("fontsStopped", false) }; startDownload(auto = false) }
+
+    private fun startDownload(auto: Boolean) {
         if (download != null) return
+        autoRunning = auto
         local.update { it.copy(fontsLoading = true) }
         download = viewModelScope.launch {
             try {
                 m.fonts.downloadAll { n -> local.update { it.copy(fonts = n) } }
                 say("المصحف كله بقى على الموبايل")
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { say("محتاج نت عشان ينزل. جرّب لما يكون فيه، وهيكمّل من مكانه.") }
-            finally { download = null; local.update { it.copy(fontsLoading = false) } }
+            // اللي بينزل من نفسه يسكت لو فشل، ويكمّل المرة الجاية
+            catch (e: Exception) { if (!auto) say("محتاج نت عشان ينزل. جرّب لما يكون فيه، وهيكمّل من مكانه.") }
+            finally { download = null; autoRunning = false; local.update { it.copy(fontsLoading = false) } }
         }
     }
 
@@ -384,3 +410,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app), Actions {
         }
     }
 }
+
+/** ينزل المصحف من غير ما حد يطلب: لسه ناقص، والشبكة مش على الباقة، والمستخدم ما وقّفوش */
+fun autoMushaf(fonts: Int, unmetered: Boolean, stopped: Boolean) = fonts < MushafText.PAGES && unmetered && !stopped
